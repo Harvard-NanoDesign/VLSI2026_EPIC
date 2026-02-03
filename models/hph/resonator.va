@@ -1,0 +1,126 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : resonator.va
+Version          : 1.0.0, Tue Feb 27 2024
+Description      : Verilog-A model file for resonator;
+                   Model the operation of a generic resonator
+
+Technology       : HPH (Harvard Photonics)
+Library          : HPH (Technology Library)
+
+Created by       : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v1.0.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+module resonator(Lin, Lout, Vp, Vn);
+
+    `include "../utils.va"
+
+
+    // Parameters
+    parameter integer wcount = 1;
+    parameter real    wcenter = 1.55e-6;
+    parameter real    fsr = 100e9;
+
+    parameter real    rcenter = 1550e9;
+    parameter real    rfsr = 100e9;
+    parameter string  rmode = "Exponential" from '{ "Linear", "Sinusoidal", "Exponential", "Inverse", "Lorentzian", "Ring" };
+    parameter real    rcoef = 1;
+    parameter real    rband = 10e9;
+
+    parameter string  control = "FALSE" from '{ "TRUE", "FALSE" };
+    parameter real    vhalf = 1;
+    parameter real    phase0 = 0;
+
+
+    // Signals
+    input  [0:(2*wcount-1)] Lin;
+    output [0:(2*wcount-1)] Lout;
+    inout  Vp, Vn;
+
+    electrical [0:(2*wcount-1)] Lin;
+    electrical [0:(2*wcount-1)] Lout;
+    electrical Vp, Vn;
+
+
+    // Constants
+    localparam real pi = `M_PI;
+    localparam real c0 = `P_C;
+
+
+    // Variables
+    genvar i;
+
+    real wcurrent;
+    real factor;
+    real phase;
+    real shift;
+
+    real Vpn_var;
+
+    real coef;
+    real delta;
+    real coupling;
+    real angle;
+
+
+    // Model
+    analog begin
+
+        if (control == "TRUE")
+            Vpn_var = V(Vp,Vn);
+        else
+            Vpn_var = 0;
+        phase = pi*Vpn_var/vhalf+phase0/180*pi;
+
+        for (i=0; i<wcount; i=i+1) begin
+            wcurrent = calculateWavelength(wcount, wcenter, fsr, i);
+
+            if (rmode == "Linear") begin
+                factor = sqrt(1-acos(cos(2*pi*(c0/rcenter-c0/wcurrent)/rfsr+phase))/pi);
+            end
+            else if (rmode == "Sinusoidal") begin
+                factor = sqrt((cos(2*pi*(c0/rcenter-c0/wcurrent)/rfsr+phase)+1)/2);
+            end
+            else if (rmode == "Exponential") begin
+                factor = exp(rcoef*(cos(2*pi*(c0/rcenter-c0/wcurrent)/rfsr+phase)-1)/2);
+            end
+            else if (rmode == "Inverse") begin
+                factor = 1-exp(rcoef*(cos(2*pi*(c0/rcenter-c0/wcurrent)/rfsr+phase)-1)/2);
+            end
+            else if (rmode == "Lorentzian") begin
+                shift = fmod(2*pi*((c0/rcenter-c0/wcurrent)/rfsr) + 2*phase + pi/2, 2*pi) - pi/2;
+                delta  = (rfsr/(2*pi)) * shift;  
+                //factor = 1+(pow(10,-rcoef/10)-1.0)/(1.0+(2*delta/(rband/sqrt(2)))**2);
+                //factor = 1+(sqrt(rcoef)-1.0)/(1.0+(2*delta/(rband/sqrt(2)))**2);
+                factor = 1+(sqrt(rcoef)-1.0)/(1.0+(2*delta/(rband))**2);
+                //factor = (1.0-sqrt(rcoef))/(1.0+(2*delta/(rband/sqrt(2)))**2);
+            end
+            else begin // rmode == "Ring"
+                // https://optics.ansys.com/hc/en-us/articles/360042800293-Ring-resonator-getting-started-Design-and-initial-simulation
+                shift = ((c0/wcenter)/rfsr)-floor((c0/wcenter)/rfsr);
+                coef = pi*(c0/wcurrent)/(rfsr*rcoef);
+                delta = pow(coef,2)+4;
+                coupling = (sqrt(delta)-coef)/2;
+                angle = 2*pi*((c0/wcurrent)/rfsr-shift)+phase;
+                factor = pow(1-pow(coupling,2),2)/(pow(1-pow(coupling,2)*cos(angle),2)+pow(pow(coupling,2)*sin(angle),2));
+                factor = sqrt(factor);
+            end
+
+            V(Lout[2*i])   <+ factor*V(Lin[2*i]);
+            V(Lout[2*i+1]) <+ factor*V(Lin[2*i+1]);
+        end // for i
+
+    end // analog
+
+
+endmodule

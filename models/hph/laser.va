@@ -1,0 +1,123 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : laser.va
+Version          : 0.2.0, Fri Apr 26 2024
+Description      : Verilog-A model file for laser;
+                   Models the operation of a generic laser
+
+Technology       : HPH (Harvard Photonics)
+Library          : HPH (Technology Library)
+
+Created by       : Gage Hills, ghills@g.harvard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+module laser(Lout);
+
+    `include "../utils.va"
+
+
+    // Parameters
+    parameter integer wcount = 1;
+    parameter real    wcenter = 1550e-9;
+    parameter real    fsr = 100e9;
+    
+    parameter string  profile = "White" from '{ "White", "Gaussian", "Single" };
+    parameter real    ampl = 1;
+    parameter real    peak = 1550e-9;
+    parameter real    spread = 10e9;
+
+    parameter string  mode = "Continuous" from '{ "Continuous", "Gaussian" };
+    parameter real    delay = 10e-9;
+    parameter real    period = 10e-9;
+    parameter real    width = 1e-9;
+
+
+    // Signals
+    output [0:(2*wcount-1)] Lout;
+    
+    electrical [0:(2*wcount-1)] Lout;
+    
+
+    // Constants
+    localparam real c0 = `P_C;
+    localparam real pi = `M_PI;
+
+
+    // Variables
+    genvar i;
+
+    real wcurrent;
+    real Df, Dl;
+    
+    real wcount_real = wcount;
+    real factor_var;
+    real time_eff, time_rel;
+
+
+    // Model
+    analog begin
+        @ ( initial_step or initial_step("dc") ) begin
+            Df = (wcount-1)*fsr;
+            Dl = c0*2*Df/((c0/wcenter)**2-Df**2);
+        end
+
+        // NOTE: like the width of the spectrum, gaussian profile... maybe even scanning over time (OCT), or generating pulses at some rate over time (POL)
+
+        for (i=0; i<wcount; i=i+1) begin
+            if (wcount>1) begin
+                wcurrent = calculateWavelength(wcount, wcenter, fsr, i);
+            end
+            else begin
+                wcurrent = wcenter;
+            end
+
+            if (profile == "White") begin
+                factor_var = 1.0;
+            end
+            else if (profile == "Gaussian") begin
+                factor_var = gaussian_unnormalized(c0/peak, spread, c0/wcurrent);
+            end
+            else if (profile == "Single") begin
+                factor_var = abs(wcurrent-peak)/Dl < 0.5/wcount_real ? 1.0 : 0;
+            end
+
+            time_eff = $abstime-delay;
+            time_rel = time_eff/period;
+            if (mode == "Continuous") begin
+                factor_var = factor_var * 1.0;
+            end
+            else if (mode == "Gaussian") begin
+                if ($abstime < delay) begin
+                    factor_var = factor_var * gaussian_unnormalized(0, width, time_eff);
+                end
+                else begin
+                    /*
+                    factor_var = factor_var * (gaussian_unnormalized(ceil(time_rel),   width, time_rel) +
+                                               gaussian_unnormalized(ceil(time_rel)-1, width, time_rel) +
+                                               gaussian_unnormalized(ceil(time_rel)+1, width, time_rel));
+                    */
+                    factor_var = factor_var * (gaussian_unnormalized(ceil(time_rel)*period,   width, time_eff) +
+                                               gaussian_unnormalized(ceil(time_rel-1)*period, width, time_eff) +
+                                               gaussian_unnormalized(ceil(time_rel+1)*period, width, time_eff));
+                end
+            end
+            
+
+            V(Lout[2*i]  ) <+ ampl*factor_var;
+            V(Lout[2*i+1]) <+ 0;
+        end
+
+    end // analog
+
+
+endmodule

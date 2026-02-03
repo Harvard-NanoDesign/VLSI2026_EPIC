@@ -1,0 +1,179 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : y_junction.va
+Version          : 0.1.0, Tue Feb 27 2024
+Description      : Verilog-A model file for y_junction;
+                   Models the operation of a generic Y junction
+
+Technology       : HPH (Harvard Photonics)
+Library          : WDM (Wavelength-Domain Multiplexing)
+
+Created by       : Gage Hills, ghills@g.harvard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+
+module y_junction(Lin, Lout);
+
+    `include "../utils.va"
+
+
+    // Parameters
+    parameter string  operation = "Splitter" from '{ "Splitter", "Combiner" };
+
+    parameter integer wcount = 1;
+    parameter real    wcenter = 1.55e-6;
+    parameter real    fsr = 100e9;
+    parameter real    ncenter = 2.11;
+    parameter real    nslope = -10e3;
+    parameter real    ecenter = -1e-5;
+    parameter real    eslope = 0;
+    parameter string  pmode = "Physics" from '{ "None", "Manual", "Physics" };
+    parameter real    phase = 0;
+    parameter real    loss  = 2;
+    parameter string  lmode = "Length" from '{ "None", "Manual", "Length", "Extinction" };
+    parameter real    lcoef  = 0;
+    parameter string  dmode = "Physics" from '{ "None", "Manual", "Physics" };
+    parameter real    dtime = 1e-12;
+
+    parameter integer branches = 2;
+
+    parameter real    length = 100e-6;
+
+    parameter integer ports_in  = 1;
+    parameter integer ports_out = 1;
+    /* TODO: Derive ports affinity automatically
+    localparam integer ports_in  = (operation == "Splitter") ? 1 : branches ;
+    localparam integer ports_out = (operation == "Splitter") ? branches : 1 ;
+    */
+
+
+    // Signals
+    input  [0:(ports_in*2*wcount-1)]  Lin;
+    output [0:(ports_out*2*wcount-1)] Lout;
+
+    electrical [0:(ports_in*2*wcount-1)]  Lin;
+    electrical [0:(ports_out*2*wcount-1)] Lout;
+
+
+    // Constants
+    localparam real pi = `M_PI;
+    localparam real c0 = `P_C;
+
+
+    // Variables
+    genvar i;
+    genvar k;
+
+    real dw, wcurrent;
+    real ncurrent;
+    real ecurrent;
+
+    real Lin_re_var, Lin_im_var;
+    real Lout_re_var, Lout_im_var;
+    real Lin_re_eff, Lin_im_eff;
+
+    real loss_eff;
+    real attenuation;
+
+    real velocity_phase;
+    real velocity_group;
+    real delay_phase;
+    real delay_group;
+
+    real phase_rad;
+    real phase_eff;
+    real rot_mat_r0_c0;
+    real rot_mat_r0_c1;
+    real rot_mat_r1_c0;
+    real rot_mat_r1_c1;
+
+
+    // Model
+    analog begin
+
+        for (i=0; i<wcount; i=i+1) begin
+            if (wcount>1) begin
+                wcurrent = calculateWavelength(wcount, wcenter, fsr, i);
+                dw = wcurrent-wcenter;
+                ncurrent = ncenter + nslope*dw;
+                ecurrent = ecenter + eslope*dw;
+            end
+            else begin
+                wcurrent = wcenter;
+                ncurrent = ncenter;
+                ecurrent = ecenter;
+            end
+
+            loss_eff = loss;
+            if (lmode == "None") begin
+                // No action
+            end else if (lmode == "Manual") begin
+                loss_eff = loss_eff + loss;
+            end else if (lmode == "Length") begin
+                loss_eff = loss_eff + lcoef*length*1e2;
+            end else begin //lmode == "Extinction"
+                loss_eff = loss_eff - 20*log(exp( 2*pi/wcenter * ecurrent * length ));
+            end
+            attenuation = 1-pow(10, -loss_eff/20); // divide by 20 since this is e-field
+
+            if (dmode == "None") begin
+                delay_phase = 0;
+                delay_group = 0;
+            end else if (dmode == "Manual") begin
+                delay_phase = dtime;
+                delay_group = dtime;
+            end else begin //(dmode == "Physics")
+                velocity_phase = c0/ncurrent;
+                velocity_group = c0/(ncurrent-wcurrent*nslope);
+                delay_phase = length/velocity_phase;
+                delay_group = length/velocity_group;
+            end
+
+            if (pmode == "None") begin
+                phase_rad = 0;
+            end else if (pmode == "Manual") begin
+                phase_rad = phase / 180 * pi;
+            end else begin //pmode == "Physics"
+                phase_rad = ncurrent*length/wcurrent * 2*pi;
+            end
+            phase_eff = absdelay( phase_rad, delay_phase, 1 );
+
+            Lin_re_var = 0;
+            Lin_im_var = 0;
+            for (k=0; k<ports_in*2*wcount; k=k+2*wcount) begin
+                Lin_re_var = Lin_re_var + V(Lin[k+2*i])/sqrt(ports_in);
+                Lin_im_var = Lin_im_var + V(Lin[k+2*i+1])/sqrt(ports_in);
+            end
+
+            Lin_re_eff = absdelay( Lin_re_var, delay_group, 1 );
+            Lin_im_eff = absdelay( Lin_im_var, delay_group, 1 );
+
+            // sin() and cos() take radians as inputs
+            rot_mat_r0_c0 =      cos( phase_eff );
+            rot_mat_r0_c1 = -1 * sin( phase_eff );
+            rot_mat_r1_c0 =      sin( phase_eff );
+            rot_mat_r1_c1 =      cos( phase_eff );
+
+            Lout_re_var = (1-attenuation)*(rot_mat_r0_c0 * Lin_re_eff + rot_mat_r0_c1 * Lin_im_eff);
+            Lout_im_var = (1-attenuation)*(rot_mat_r1_c0 * Lin_re_eff + rot_mat_r1_c1 * Lin_im_eff);
+
+            for (k=0; k<ports_out*2*wcount; k=k+2*wcount) begin
+                V(Lout[k+2*i])   <+ Lout_re_var/sqrt(ports_out);
+                V(Lout[k+2*i+1]) <+ Lout_im_var/sqrt(ports_out);
+            end
+        end
+
+    end // analog
+
+
+endmodule

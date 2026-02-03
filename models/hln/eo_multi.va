@@ -1,0 +1,265 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : eo_multi.va
+Version          : 0.1.0, Tue Feb 27 2024
+Description      : Verilog-A model file for hln.eo_multi;
+                   Models the operation of a generic
+                   multi-branch Electro-Optical (EO) modulator
+
+Technology       : HPH (Harvard Photonics)
+Library          : HLN (Harvard Lithium Niobate)
+
+Created by       : Gage Hills, ghills@g.harvard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.harvard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+module hln_eo_multi(Lin, Lout, Ve, Vt, Vsub);
+
+
+    // Parameters
+    parameter integer  wcount = 1;
+    parameter real     wcenter = 1.55e-6;
+    parameter real     fsr = 100e9;
+
+    parameter real  ncenter = 1.911;
+    parameter real  nslope = -35000;
+    parameter real  ecenter = 1e-6;
+    parameter real  eslope = 0;
+
+    parameter string  pmode = "Physics" from '{ "None", "Manual", "Physics" };
+    parameter real    phase = 0;
+    parameter string  lmode = "Length" from '{ "None", "Manual", "Length", "Extinction" };
+    parameter real    loss = 0;
+    parameter real    lcoef = 0.2;
+    parameter string  dmode = "Physics" from '{ "None", "Manual", "Physics" };
+    parameter real    dtime = 1e-12;
+
+    parameter string  tmode = "None" from '{ "None", "Uniform", "Differential", "Distribution" };
+    parameter real    tbase = $temperature;
+    parameter real    toffset = 0;
+    parameter real    tstep = 0;
+    parameter string  tlist = "";
+    parameter real    tslope = 1e-5;
+
+    parameter integer  branches = 2;
+    parameter real     length = 0;
+    parameter real     gww = 100e-6;
+
+    parameter integer  signals = 4; // TODO: Automate from 'share' and 'connE'
+    parameter real     active = 1e-3;
+    parameter real     we = 10e-6;
+    parameter real     gee = 3e-6;
+
+    parameter string  share = "FALSE" from '{ "TRUE", "FALSE" };
+    parameter string  connE = "FALSE" from '{ "TRUE", "FALSE" };
+    parameter string  escE = "FALSE" from '{ "TRUE", "FALSE" };
+    parameter real    wesc = 100e-6;
+    parameter real    gce = 10e-6;
+
+    parameter integer  segments = 1;
+    parameter string   smode = "Uniform" from '{ "Uniform", "Binary-Weighted", "Inverse-Sine", "Custom" };
+    parameter integer  bits = 1;
+    parameter string   slist = "0.5,0.5";
+
+    parameter string  tuner = "FALSE" from '{ "TRUE", "FALSE" };
+    parameter real    tlen = 100e-6;
+
+    parameter string  emode = "Lumped" from '{ "None", "Lumped", "Traveling" };
+
+    parameter real    ersub = 1k;
+    parameter real    erslab = 0.1;   // per m/m
+    parameter real    echor = 40e-12; // per m
+    parameter real    ecver = 20e-6;  // per m2
+    parameter string  eolist = "5e-4";
+    parameter real    eofreq = 10e3;
+
+    parameter string   umode = "Circuit" from '{ "None", "Circuit", "Transfer" };
+    parameter integer  ucount = 100;  // TODO: Automate from 'emode'
+
+    parameter string  uref = "Embedded" from '{ "Ideal", "Embedded" };
+    parameter real  ures = 10.0/ucount;
+    parameter real  uind = 5.0e-9/ucount;
+    parameter real  ucap = 2.0e-12/ucount;
+    parameter real  ucnd = 4.0e-3/ucount;
+    parameter real  udmp = 50*ucount;
+
+    parameter real  limped = 50;      // Ohm
+    parameter real  lalpha = 100;     // Np/m
+    parameter real  ldelay = 100e-12; // sec
+
+
+    // Signals
+    input      [0:(branches*2*wcount-1)] Lin;
+    output     [0:(branches*2*wcount-1)] Lout;
+    inout      [(segments*signals-1):0] Ve;
+    inout      [(signals-1):0] Vt;
+    inout      Vsub;
+
+    electrical [0:(branches*2*wcount-1)] Lin;
+    electrical [0:(branches*2*wcount-1)] Lout;
+    electrical [(segments*signals-1):0] Ve;
+    electrical [(signals-1):0] Vt;
+    electrical Vsub;
+
+    electrical [(ucount*segments*(2*branches)-1):0] Veff;
+    electrical [(2*branches-1):0] Vtun;
+
+
+    // Variables
+    genvar i;
+
+
+    // Model
+    for ( i=0; i<=0; i=i+1 ) begin
+
+        hln_electrodes #(
+            .enable("TRUE"),
+
+            .branches(branches),
+            .gww(gww),
+
+            .signals(signals),
+            .active(active),
+            .gee(gee),
+            .we(we),
+
+            .segments(segments),
+            .smode(smode),
+            .bits(bits),
+            .slist(slist),
+
+            .share(share),
+
+            .emode(emode),
+            .connE(connE),
+            .escE(escE),
+            .wesc(wesc),
+            .gce(gce),
+
+            .ersub(ersub),
+            .erslab(erslab),
+            .echor(echor),
+            .ecver(ecver),
+
+            .umode(umode),
+            .ucount(ucount),
+
+            .ures(ures),
+            .ucnd(ucnd),
+            .uind(uind),
+            .ucap(ucap),
+            .udmp(udmp),
+            .uref(uref),
+
+            .limped(limped),
+            .lalpha(lalpha),
+            .ldelay(ldelay)
+        ) inst_electrodes (
+            Ve, Vsub, Veff
+        );
+
+
+        // TODO: Re-enable Tuner
+        /*
+        hln_electrodes #(
+            .enable(tuner),
+
+            .branches(branches),
+            .gww(gww),
+
+            .signals(signals),
+            .active(tlen),
+            .gee(gee),
+            .we(we),
+
+            .segments(1),
+            .smode("Uniform"),
+            .bits(1),
+            .slist("1"),
+
+            .share(share),
+
+            .emode("Lumped"),
+            .connE(connE),
+            .escE(escE),
+            .wesc(wesc),
+            .gce(gce),
+
+            .ersub(ersub),
+            .erslab(erslab),
+            .echor(echor),
+            .ecver(ecver),
+
+            .umode("None"),
+            .ucount(1)
+        ) inst_tuner (
+            Vt, Vsub, Vtun
+        );
+        */
+
+
+        eo_multi #(
+            .wcount(wcount),
+            .wcenter(wcenter),
+            .fsr(fsr),
+
+            .ncenter(ncenter),
+            .nslope(nslope),
+            .ecenter(ecenter),
+            .eslope(eslope),
+
+            .pmode(pmode),
+            .phase(phase),
+
+            .lmode(lmode),
+            .loss(loss),
+            .lcoef(lcoef),
+
+            .dmode(dmode),
+            .dtime(dtime),
+
+            .tmode(tmode),
+            .toffset(toffset),
+            .tbase(tbase),
+            .tstep(tstep),
+            .tlist(tlist),
+            .tslope(tslope),
+
+            .branches(branches),
+            .length(length),
+
+            .signals(2*branches),
+            .active(active),
+
+            .segments(segments),
+            .smode(smode),
+            .bits(bits),
+            .slist(slist),
+
+            .share("FALSE"),
+
+            .tuner(tuner),
+            .tlen(tlen),
+
+            .mmode("Linear"),
+            .eolist(eolist),
+            .eofreq(eofreq),
+
+            .ucount(ucount)
+        ) inst_eo_multi (
+            Lin, Lout, Veff, Vtun
+        );
+
+    end
+
+
+endmodule

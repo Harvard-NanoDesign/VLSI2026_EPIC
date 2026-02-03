@@ -1,0 +1,31 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : hph.cells
+Version          : 0.1.0, Wed Mar 26 2025
+Description      : Parasitic EXtraction (PEX) Rules
+
+Process          : HPH (Harvard Photonics)
+EDA Tool         : Siemens Calibre
+
+Created by       : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+// -- Setup Environment
+PEX REDUCE STUB NO
+PEX REDUCE MINRES SHORT 0.01
+
+
+// -- Internal Layers
+LAYER PX_WG1  9011
+LAYER PX_WG2  9012
+CONNECT PX_WG1
+CONNECT PX_WG2
+PEX MAP PX_WG1 wg1_trm
+PEX MAP PX_WG2 wg2_trm

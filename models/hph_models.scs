@@ -1,0 +1,42 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : hln_models.scs
+Version          : 1.0.0, Mon Apr 28 2025
+Description      : Spectre model file for HLN PDK
+
+Technology       : HPH (Harvard Photonics)
+Library          : HPH (Technology Library)
+
+Created by       : Gage Hills, ghills@g.harvard.edu
+Last Modified by : John Davis, johndavis@g.harvard.edu
+
+Changelog
+    - v1.0.0: Initial release
+******************************************************************************* */
+
+
+simulator lang=spectre insensitive=yes
+
+
+section tt
+
+ahdl_include "./hph/amplifier.va"
+ahdl_include "./hph/attenuator.va"
+ahdl_include "./hph/cart2pol.va"
+ahdl_include "./hph/delayer.va"
+ahdl_include "./hph/joiner.va"
+ahdl_include "./hph/phase_shifter.va"
+ahdl_include "./hph/resonator.va"
+ahdl_include "./hph/laser.va"
+ahdl_include "./hph/photodiode.va"
+ahdl_include "./hph/vcsel.va"
+ahdl_include "./hph/mat2x2.va"
+ahdl_include "./hph/mat_mxn.va"
+
+;ahdl_include "./hph/tline.va"
+;ahdl_include "./hph/unit.va"
+
+
+endsection tt

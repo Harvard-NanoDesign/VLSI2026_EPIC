@@ -1,0 +1,16 @@
+curve
+cross
+delay0p5
+delay1p0
+delay1p5
+delay2p0
+delay4p0
+delay8p0
+delay12p0
+delay16p0
+
+splitter
+mmi1x3
+switch
+
+bend_euler*

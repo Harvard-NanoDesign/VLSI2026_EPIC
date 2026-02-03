@@ -1,0 +1,60 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : hph.cells
+Version          : 0.1.0, Wed Mar 26 2025
+Description      : Parasitic EXtraction (PEX) Black-box Cells
+
+Process          : HPH (Harvard Photonics)
+EDA Tool         : Siemens Calibre
+
+Created by       : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+// -- Setup Environment
+LVS  PRESERVE BOX PORTS    YES
+LVS  NETLIST BOX CONTENTS  NO
+
+// -- Black-box Cells
+// ---- Primitives
+HCELL "bend_euler*" bend_euler
+HCELL "mzi_multi*"  mzi_multi
+
+LVS  BOX BLACK  "bend_euler*"
+LVS  BOX BLACK  "mzi_multi*"
+
+
+// ---- Standard Cells
+HCELL "curve"     curve
+HCELL "cross"     cross
+HCELL "delay0p5"  delay0p5
+HCELL "delay0p5"  delay1p0
+HCELL "delay0p5"  delay1p5
+HCELL "delay2p0"  delay2p0
+HCELL "delay4p0"  delay4p0
+HCELL "delay8p0"  delay8p0
+HCELL "delay12p0" delay12p0
+HCELL "delay16p0" delay16p0
+HCELL "splitter"  splitter
+HCELL "mmi1x3"    mmi1x3
+HCELL "switch"    switch
+
+LVS  BOX BLACK   "curve"
+LVS  BOX BLACK   "cross"
+LVS  BOX BLACK   "delay0p5"
+LVS  BOX BLACK   "delay1p0"
+LVS  BOX BLACK   "delay1p5"
+LVS  BOX BLACK   "delay2p0"
+LVS  BOX BLACK   "delay4p0"
+LVS  BOX BLACK   "delay8p0"
+LVS  BOX BLACK   "delay12p0"
+LVS  BOX BLACK   "delay16p0"
+LVS  BOX BLACK   "splitter"
+LVS  BOX BLACK   "mmi1x3"
+LVS  BOX BLACK   "switch"

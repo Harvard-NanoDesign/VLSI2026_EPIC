@@ -1,0 +1,146 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : phase_shifter.va
+Version          : 1.0.0, Tue Feb 27 2024
+Description      : Verilog-A model file for phase_shifter;
+                   Applies phase shift to input port
+
+Technology       : HPH (Harvard Photonics)
+Library          : HPH (Technology Library)
+
+Created by       : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v1.0.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+//`define DEBUG
+
+module phase_shifter(Lin, Lout, Vcontrol);
+
+    `include "../utils.va"
+
+    // Parameters
+    parameter integer wcount = 16;
+    parameter string phase = "0"; // degrees
+    parameter string phase_per_volt = "180"; // per wavelength [degrees/volt]
+    parameter string isVcontrolled = "FALSE" from '{ "TRUE", "FALSE" }; // If true, the phase shift is controlled by a voltage
+
+
+    // Signals
+    input  [0:(2*wcount-1)] Lin;
+    output [0:(2*wcount-1)] Lout;
+    input Vcontrol; // Control voltage for phase shift if isVcontrolled is true
+
+    electrical [0:(2*wcount-1)] Lin;
+    electrical [0:(2*wcount-1)] Lout;
+    electrical Vcontrol; // Control voltage for phase shift
+
+    // Constants
+    real pi = `M_PI;
+
+
+    // Variables
+    genvar i;
+    integer k;
+    real Lin_re_var, Lin_im_var;
+    real Lout_re_var, Lout_im_var;
+
+    real rot_mat_r0_c0;
+    real rot_mat_r0_c1;
+    real rot_mat_r1_c0;
+    real rot_mat_r1_c1;
+
+    integer num_phase;
+    integer num_phase_per_volt;
+
+    real phase_rad [0:(wcount-1)];
+    real phase_per_volt_rad [0:(wcount-1)];
+
+    real current_phase;
+
+    // Model
+    analog initial begin
+
+        num_phase = list_dim_4d(phase, 0, 0, 0);
+        num_phase_per_volt = list_dim_4d(phase_per_volt, 0, 0, 0);
+
+        if(num_phase < 1) begin
+            $strobe("Error: phase cannot be empty.");
+        end
+
+        if(num_phase < wcount) begin
+            $display("Warning: phase has fewer elements than wcount. Using first value for all wavelengths.");
+        end
+
+        if(num_phase_per_volt < 1) begin
+            $display("Error: phase_per_volt cannot be empty.");
+        end
+
+        if(num_phase_per_volt < wcount) begin
+            $display("Warning: phase_per_volt has fewer elements than wcount. Using first value for all wavelengths.");
+        end
+
+        //Populate phase_rad and phase_per_volt_rad arrays for each wavelength
+        for (k=0; k<wcount; k=k+1) begin
+           
+            if(num_phase < wcount) begin
+                phase_rad[k] = list_select_4d(phase, 0,0,0,0) * pi / 180.0;
+                //$sscanf(phase, "%f", phase_rad[k]);
+                //phase_rad[k] = phase_rad[k] * pi / 180.0;
+            end else begin
+                phase_rad[k] = list_select_4d(phase, 0,0,0,k) * pi / 180.0;
+            end
+
+            if(num_phase_per_volt < wcount) begin
+                phase_per_volt_rad[k] = list_select_4d(phase_per_volt, 0,0,0,0) * pi / 180.0;
+                //$sscanf(phase_per_volt, "%f", phase_per_volt_rad[k]);
+                //phase_per_volt_rad[k] = phase_per_volt_rad[k] * pi / 180.0;
+        `ifdef DEBUG
+                $strobe("w_%d: %g", k, phase_per_volt_rad[k]);
+        `endif
+            end else begin
+                phase_per_volt_rad[k] = list_select_4d(phase_per_volt, 0,0,0,k) * pi / 180.0;
+            end
+        end
+
+    end
+    analog begin
+
+        for (i=0; i<wcount; i=i+1) begin
+            if(isVcontrolled == "TRUE") begin
+                // If controlled by voltage, calculate phase based on control voltage
+                current_phase = V(Vcontrol) * phase_per_volt_rad[i] + phase_rad[i];
+        `ifdef DEBUG
+                $strobe("w_%d: %g @ %g", i, current_phase, V(Vcontrol));
+        `endif
+            end else begin
+                // If not controlled by voltage, use the predefined phase
+                current_phase = phase_rad[i];
+            end
+            // sin() and cos() take radians as inputs
+            rot_mat_r0_c0 =      cos( current_phase );
+            rot_mat_r0_c1 = -1 * sin( current_phase );
+            rot_mat_r1_c0 =      sin( current_phase );
+            rot_mat_r1_c1 =      cos( current_phase );
+
+            Lin_re_var = V(Lin[2*i]);
+            Lin_im_var = V(Lin[2*i+1]);
+
+            Lout_re_var = rot_mat_r0_c0 * Lin_re_var + rot_mat_r0_c1 * Lin_im_var;
+            Lout_im_var = rot_mat_r1_c0 * Lin_re_var + rot_mat_r1_c1 * Lin_im_var;
+
+            V(Lout[2*i])   <+ Lout_re_var;
+            V(Lout[2*i+1]) <+ Lout_im_var;
+        end
+    end // analog
+
+
+endmodule

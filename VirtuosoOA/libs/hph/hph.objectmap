@@ -1,0 +1,6 @@
+#layerBlockage    routing          ph_wg1           2021    10     
+#layerBlockage    routing          ph_wg2           2023    10     
+layerBlockage    routing          ph_met1          2011    10     
+layerBlockage    routing          ph_met2          2013    10     
+Boundary         PR                                0       0      
+Boundary         Snap                              0       10     

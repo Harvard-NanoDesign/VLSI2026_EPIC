@@ -1,0 +1,137 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : vcsel.va
+Version          : 0.1.0, Sun Nov 16 2025
+Description      : Verilog-A model file for VCSEL;
+                   Model the operation of a generic VCSEL
+
+Technology       : HPH (Harvard Photonics)
+Library          : HPH (Technology Library)
+
+Created by       : Georgios Kyriazidis, gkyriazidis@g.harvard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.harvard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+//`define DEBUG
+
+module vcsel(Vp, Vn, Lout);
+
+    `include "../utils.va"
+
+
+    // Parameters
+    parameter integer wcount = 1;
+    parameter real    wcenter = 1.55e-6;
+    parameter real    fsr = 100e9;
+
+    parameter real    lcenter = 1.55e-6;
+    parameter real    lband = 100e9;
+
+    parameter real    vthres = 1.0;
+    parameter real    rs = 19;
+    parameter real    cj = 900e-15;
+    parameter real    rj = 41;
+    parameter real    cp = 50e-15;
+    parameter real    rp = 90;
+
+    parameter real    ecoef = 1;
+    parameter real    ithres = 1e-3;
+    parameter real    lre = 0.3e-9;
+    parameter real    cre = 0.6e-12;
+    parameter real    rre = 50;
+
+    localparam real gmin  = 1e-12;
+    localparam real eps   = 1e-9;
+    localparam real gon   = 1e3;
+    localparam real goff  = 1e-10;
+    localparam real vknee = 1e-3;
+
+
+    // Signals
+    inout  Vp, Vn;
+    output [0:(2*wcount-1)] Lout;
+
+    electrical Vp, Vn;
+    electrical [0:(2*wcount-1)] Lout;
+
+    electrical [0:2] Vint;
+    electrical [0:1] Vopt;
+
+
+    // Variables
+    genvar i;
+
+    real Vd_var, Vov_var;
+    real Vclip_var;
+    real Pint_var, Pint_eff;
+    real Pout_var, Pout_eff;
+    real Lout_am_var;
+    real Lout_re_var, Lout_im_var;
+
+
+    // Model
+    analog begin
+
+        // Diode Model
+        //I(Vp, Vint[0]) <+ max(V(Vp, Vint[0])-vthres,0);
+        Vd_var = V(Vp, Vint[0]);
+        Vov_var = Vd_var-vthres;
+        Vclip_var = 0.5 * ( Vov_var + sqrt(Vov_var*Vov_var + vknee*vknee) );
+        I(Vp, Vint[0]) <+ gon*Vclip_var+goff*Vd_var;
+        I(Vint[0], Vint[1]) <+ V(Vint[0], Vint[1])/rj;
+        I(Vp, Vint[1]) <+ cj*ddt(V(Vp, Vint[1]));
+        I(Vint[1], Vn) <+ V(Vint[1], Vn)/rs;
+    `ifdef DEBUG
+        $strobe("Vd: %g", V(Vp, Vn));
+        $strobe("Id: %g", I(Vint[0], Vint[1]));
+    `endif
+
+        // Pad
+        I(Vp, Vint[2]) <+ cp*ddt(V(Vp, Vint[2]));
+        I(Vint[2], Vn) <+ V(Vint[2], Vn)/rp;
+
+        // Power model
+        //Pint_eff = ecoef*max(I(Vint[0], Vint[1])-ithres,0);
+        Pint_var = ecoef*(I(Vint[0], Vint[1])-ithres);
+        Pint_eff = 0.5*( Pint_var + sqrt(Pint_var*Pint_var + eps*eps) );
+        V(Vopt[0]) <+ Pint_eff;
+        V(Vopt[0], Vopt[1]) <+ lre * ddt(I(Vopt[0], Vopt[1]));
+        I(Vopt[1]) <+ cre*ddt(V(Vopt[1]));
+        I(Vopt[1]) <+ V(Vopt[1])/rre;
+        //I(Vopt[0]) <+ gmin * V(Vopt[0]);
+        //I(Vopt[1]) <+ gmin * V(Vopt[1]);
+        Pout_var = V(Vopt[1]);
+    `ifdef DEBUG
+        $strobe("Pint_var: %g", Pint_var);
+        $strobe("Pint_eff: %g", Pint_eff);
+        $strobe("Pout_var: %g", Pout_var);
+    `endif
+
+        // Rate Equation
+        Pout_eff = 0.5*( Pout_var + sqrt(Pout_var*Pout_var + eps*eps) );
+        Lout_am_var = sqrt(Pout_eff);
+    `ifdef DEBUG
+        $strobe("Pout_eff: %g", Pout_eff);
+        $strobe("Lout_am: %g", Lout_am_var);
+    `endif
+        for (i=0; i<wcount; i=i+1) begin
+            Lout_re_var = Lout_am_var;
+            Lout_im_var = 0;
+
+            V(Lout[2*i])   <+ Lout_re_var;
+            V(Lout[2*i+1]) <+ Lout_im_var;
+        end
+
+    end // analog
+
+
+endmodule

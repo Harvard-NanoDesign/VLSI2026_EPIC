@@ -1,0 +1,86 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : matnxn.va
+Version          : 1.0.0, Wed Jul 16 2025
+Description      : Verilog-A model file for mxn transfer matrix 
+                   with n inputs and n outputs
+
+Technology       : HPH (Harvard Photonics)
+Library          : HPH (Technology Library)
+
+Created by       : John Davis, johndavis@g.haravard.edu
+Last Modified by : John Davis, johndavis@g.haravard.edu
+
+Changelog
+    - v1.0.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+module mat_mxn(Lin, Lout);
+
+    `include "../utils.va"
+
+    // Parameters
+    parameter integer wcount = 1; 
+    parameter integer nrows = 3;
+    parameter integer ncols = 2;
+
+    parameter string matrix = "1.0,0.0;0.0,0.0|0.0,0.0;1.0,0.0|0.5,0.0;0.5,0.0";
+
+    // Signals
+    input  [0:(2*wcount*ncols-1)] Lin;
+    output [0:(2*wcount*nrows-1)] Lout;
+
+    electrical [0:(2*wcount*ncols-1)] Lin;
+    electrical [0:(2*wcount*nrows-1)] Lout;
+
+    // Variables
+    genvar i, r, c;
+    real Lin_re_var, Lin_im_var;
+    real Lout_re_var, Lout_im_var;
+    real coeff_re, coeff_im;
+    real row_sum_re, row_sum_im;
+
+
+    // Model
+    analog begin
+
+        //For each wavelength
+        for (i=0; i<wcount; i=i+1) begin
+
+            //For each row, sum up the contributions from each column
+            for (r=0; r<nrows; r=r+1) begin
+
+                row_sum_re = 0.0;
+                row_sum_im = 0.0;
+
+                for (c=0; c<ncols; c=c+1) begin
+
+                    Lin_re_var = V(Lin[2*ncols*i + 2*c]);
+                    Lin_im_var = V(Lin[2*ncols*i + 2*c + 1]);
+
+                    coeff_re = list_select_4d(matrix, i, r, c, 0);
+                    coeff_im = list_select_4d(matrix, i, r, c, 1);
+
+                    row_sum_re = row_sum_re +  coeff_re * Lin_re_var - coeff_im * Lin_im_var;
+                    row_sum_im = row_sum_im +  coeff_im * Lin_re_var + coeff_re * Lin_im_var;
+                end
+
+                V(Lout[2*nrows*i + 2*r])   <+  row_sum_re;
+                V(Lout[2*nrows*i + 2*r + 1]) <+  row_sum_im;
+
+            end
+
+            
+
+        end
+
+    end // analog
+
+
+endmodule

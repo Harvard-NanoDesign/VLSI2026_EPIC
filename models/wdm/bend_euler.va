@@ -1,0 +1,96 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : bend_euler.va
+Version          : 0.1.0, Sat Mar 01 2025
+Description      : Verilog-A model file for bend_euler;
+                   Models the operation of a generic
+                   adiabatic Euler Bend
+
+Technology       : HPH (Harvard Photonics)
+Library          : WDM (Wavelength-Domain Multiplexing)
+
+Created by       : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+module bend_euler(Lin, Lout);
+
+    `include "../utils.va"
+
+
+    // Parameters
+    parameter integer wcount = 1;
+    parameter real    wcenter = 1.55e-6;
+    parameter real    fsr = 100e9;
+    parameter real    ncenter = 2.11;
+    parameter real    nslope = -35000;
+    parameter real    ecenter = -1e-5;
+    parameter real    eslope = 0;
+    parameter string  pmode = "Physics" from '{ "None", "Manual", "Physics" };
+    parameter real    phase = 0;
+    parameter string  lmode = "Length" from '{ "None", "Manual", "Length", "Extinction" };
+    parameter real    loss  = 0;
+    parameter real    lcoef  = 0.2;
+    parameter string  dmode = "Physics" from '{ "None", "Manual", "Physics" };
+    parameter real    dtime = 1e-12;
+
+    parameter real    length = 100e-6;
+
+
+    // Signals
+    input      [0:(2*wcount-1)] Lin;
+    output     [0:(2*wcount-1)] Lout;
+
+    electrical [0:(2*wcount-1)] Lin;
+    electrical [0:(2*wcount-1)] Lout;
+
+    electrical [0:1] Vh;
+
+
+    // Constants
+    localparam real c0 = `P_C;
+    localparam real pi = `M_PI;
+
+
+    // Model
+    waveguide #(
+        .wcount(wcount),
+        .wcenter(wcenter),
+        .fsr(fsr),
+        .ncenter(ncenter),
+        .nslope(nslope),
+        .ecenter(ecenter),
+        .eslope(eslope),
+        .pmode(pmode),
+        .phase(phase),
+        .lmode(lmode),
+        .loss(loss),
+        .lcoef(lcoef),
+        .dmode(dmode),
+        .dtime(dtime),
+        .length(length),
+        .heater("FALSE"),
+        .hres(1e3),
+        .hcoef(1e-3),
+        .hfreq(1e3)
+    ) inst (
+        Lin, Lout, Vh
+    );
+    /*
+    analog begin
+        V(Vh[0]) <+ 0;
+        V(Vh[1]) <+ 0;
+    end
+    */
+
+
+endmodule

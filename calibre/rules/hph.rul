@@ -1,0 +1,244 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : hph.rul
+Version          : 0.1.0, Wed Mar 26 2025
+Description      : Physical Verification Rules
+
+Process          : HPH (Harvard Photonics)
+EDA Tool         : Siemens Calibre
+
+Created by       : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+// -- Setup Environment
+PRECISION  1000
+RESOLUTION 5
+
+UNIT CAPACITANCE FF
+UNIT LENGTH      U
+UNIT RESISTANCE  OHM
+
+
+// -- Global Configuration
+MASK RESULTS DATABASE "mask.db"
+FLAG OFFGRID YES
+FLAG ACUTE YES
+FLAG SKEW YES
+FLAG NONSIMPLE YES
+FLAG NONSIMPLE PATH YES
+
+TEXT DEPTH PRIMARY
+
+LAYOUT PROCESS BOX RECORD YES
+LAYOUT CASE YES
+
+SOURCE CASE YES
+
+
+// -- DRC Configuration
+DRC CHECK TEXT       COMMENTS RFI
+DRC KEEP EMPTY       NO
+DRC MAXIMUM RESULTS  ALL
+ERC MAXIMUM RESULTS  100
+DRC MAXIMUM VERTEX   4096
+
+DRC RESULTS DATABASE "calibre_drc.db" ASCII
+ERC RESULTS DATABASE "calibre_erc.db" ASCII
+DRC SUMMARY REPORT   "calibre_drc.sum"
+
+
+// -- LVS Configuration
+MASK SVDB DIRECTORY svdb XCALIBRE
+
+LVS REPORT                        "lvs.rep"
+LVS REPORT OPTION                 S
+//LVS POWER NAME                    PP? PP
+//LVS GROUND NAME                   PN? PN
+LVS ABORT ON SUPPLY ERROR         NO
+LVS ALL CAPACITOR PINS SWAPPABLE  NO
+LVS PIN NAME PROPERTY PHY_PIN     PIN
+LVS COMPONENT SUBTYPE PROPERTY    LVS_SUBTYPE
+LVS COMPONENT TYPE PROPERTY       LVS_TYPE
+LVS NETLIST ALLOW INCONSISTENT MODEL  YES
+LVS BUILTIN DEVICE PIN SWAP       NO
+LVS STRICT SUBTYPES               YES
+LVS FILTER UNUSED RESISTORS       NO
+LVS IGNORE PORTS                  NO
+LVS REDUCE PARALLEL RESISTORS     NO
+LVS REDUCE SERIES RESISTORS       NO
+LVS REPORT MAXIMUM                100
+LVS PROPERTY RESOLUTION MAXIMUM   1000
+LVS SPICE REPLICATE DEVICES       YES
+LVS SPICE MULTIPLIER NAME         "M"
+LVS INJECT LOGIC                  NO
+LVS CHECK PORT NAMES              YES
+
+LVS WRITE LAYOUT NETLIST          "netlistLAYOUT"
+LVS WRITE SOURCE NETLIST          "netlistSOURCE"
+
+
+
+// -- Physical Layers
+
+// ---- Waveguides
+LAYER MAP  2021  DATATYPE 0   20210  LAYER wg1_dg    20210
+LAYER MAP  2022  DATATYPE 0   20220  LAYER cross1    20220
+LAYER MAP  2023  DATATYPE 0   20230  LAYER wg2_dg    20230
+
+LAYER MAP  2021  DATATYPE 5   20215  LAYER wg1_def   20215
+LAYER MAP  2021  DATATYPE 229 20212  LAYER wg1_pin   20212
+
+LAYER MAP  2023  DATATYPE 5   20235  LAYER wg2_def   20235
+LAYER MAP  2023  DATATYPE 229 20232  LAYER wg2_pin   20232
+
+// ------ Texts
+LAYER MAP  2021  TEXTTYPE 3   20213  LAYER WG1_TEXT  20213
+LAYER MAP  2023  TEXTTYPE 3   20233  LAYER WG2_TEXT  20233
+
+TEXT LAYER       WG1_TEXT WG2_TEXT
+PORT LAYER TEXT  WG1_TEXT WG2_TEXT
+
+ATTACH  WG1_TEXT wg1_trm
+ATTACH  WG2_TEXT wg2_trm
+
+// ------ Ports
+LVS BLACK BOX PORT  wg1_pin WG1_TEXT wg1_trm
+LVS BLACK BOX PORT  wg1_pin WG2_TEXT wg2_trm
+
+
+// ---- Metals
+LAYER MAP  2011  DATATYPE 0   20110
+LAYER MAP  2011  DATATYPE 9   20119
+LAYER met1_dg     20110 20119
+LAYER MAP  2012  DATATYPE 0   20120  LAYER via1       20120
+LAYER MAP  2013  DATATYPE 0   20130  LAYER met2_dg    20130
+
+LAYER MAP  2011  DATATYPE 82  20118  LAYER met1_htr   20118
+LAYER MAP  2011  DATATYPE 229 20112  LAYER met1_pin   20112
+
+LAYER MAP  2013  DATATYPE 229 20132  LAYER met2_pin   20132
+
+// ------ Texts
+LAYER MAP  2011  TEXTTYPE 3  20113  LAYER MET1_TEXT  20113
+LAYER MAP  2013  TEXTTYPE 3  20133  LAYER MET2_TEXT  20133
+
+TEXT LAYER       MET1_TEXT MET2_TEXT
+PORT LAYER TEXT  MET1_TEXT MET2_TEXT
+
+ATTACH  MET1_TEXT met1_dg
+ATTACH  MET2_TEXT met2_dg
+
+// ------ Ports
+LVS BLACK BOX PORT  met1_pin MET1_TEXT met1_dg
+LVS BLACK BOX PORT  met2_pin MET2_TEXT met2_dg
+
+
+
+// -- Internal Layers
+
+// ---- Waveguides
+wg1_tmp = wg1_dg AND wg1_def
+wg2_tmp = wg2_dg AND wg2_def
+
+WG1 = wg1_tmp NOT met1_htr
+WH1 = wg1_tmp AND met1_htr
+WG2 = COPY wg2_tmp
+
+wg1_trm = wg1_dg NOT wg1_def
+wg2_trm = wg2_dg NOT wg2_def
+
+
+
+// -- Connection
+
+// ---- Waveguides
+CONNECT  wg2_trm wg1_trm BY cross1
+// ---- Metals
+CONNECT  met2_dg met1_dg BY via1
+
+
+
+// -- Devices
+
+// ---- Intentional
+DEVICE R(WAVEGUIDE)  WG1 wg1_trm wg1_trm  NETLIST ELEMENT XR  CMACRO getWLRes WG1
+DEVICE M(WAVEHEATER) WH1 met1_dg(G) wg1_trm(S) wg1_trm(D) met1_dg(B)  NETLIST ELEMENT XM  CMACRO getWLMOS WH1
+DEVICE R(JUMPER)     WG2 wg2_trm wg2_trm  NETLIST ELEMENT XR  CMACRO getWLRes WG2
+
+CMACRO traceProperty_L1W1 M
+CMACRO traceProperty_L1W1 R
+
+// ---- Macros
+DMACRO getWLMOS seed {[
+    property l, w
+
+    weff = 0.5
+    ar   = area(seed)
+    w    = 0.5 * (perimeter_coincide(D,seed) + (perimeter_coincide(S,seed)))
+    l    = ar/w + 2*w
+
+    if (bends(seed) > 0)
+    {
+        if  (W > L)
+            w = w - weff*bends(seed) * l
+        else
+            l = l - weff*bends(seed) * w
+    }
+]}
+
+DMACRO getWLRes seed {[
+    property l, w
+
+    weff = 0.5
+    ar   = area(seed)
+    w    = 0.5 * (perimeter_coincide(pos,seed) + (perimeter_coincide(neg,seed)))
+    l    = ar/w + 2*w
+
+    if (bends(seed) > 0)
+    {
+        if  (W > L)
+            w = w - weff*bends(seed) * l
+        else
+            l = l - weff*bends(seed) * w
+    }
+]}
+
+DMACRO traceProperty_L1W1 seed {
+    TRACE PROPERTY  seed  L L 1
+    TRACE PROPERTY  seed  W W 1
+}
+
+
+
+// -- Rules
+
+// ---- Waveguides
+WG1.W.1{
+    @ WELL.W.1
+    @ Minimum width of WG1 layer polygons is 500 nm.
+    INTERNAL wg1_dg < 0.500
+}
+WG1.S.1{
+    @ WG1.S.1
+    @ Minimum spacing between WG1 layer polygons is 100 nm.
+    EXTERNAL wg1_dg < 0.1
+}
+
+// ---- Metals
+MET1.W.1{
+    @ WELL.W.1
+    @ Minimum width of MET1 layer polygons is 2 um.
+    INTERNAL met1_dg < 2.000
+}
+MET1.S.1{
+    @ MET1.S.1
+    @ Minimum spacing between MET1 layer polygons is 1 um.
+    EXTERNAL met1_dg < 0.1
+}

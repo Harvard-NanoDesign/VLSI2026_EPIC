@@ -1,0 +1,39 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : wdm_models.scs
+Version          : 1.0.0, Mon Apr 28 2025
+Description      : Spectre model file for HLN PDK
+
+Technology       : HPH (Harvard Photonics)
+Library          : WDM (Wavelength-Domain Multiplexing)
+
+Created by       : Gage Hills, ghills@g.harvard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+simulator lang=spectre insensitive=yes
+
+
+section tt
+
+ahdl_include "./wdm/waveguide.va"
+ahdl_include "./wdm/waveguide_multi.va"
+ahdl_include "./wdm/y_junction.va"
+ahdl_include "./wdm/bend_euler.va"
+ahdl_include "./wdm/eo_multi.va"
+ahdl_include "./wdm/mzi_multi.va"
+ahdl_include "./wdm/d_coupler.va"
+ahdl_include "./wdm/grating_coupler.va"
+ahdl_include "./wdm/mrr_doublecoupled.va"
+ahdl_include "./wdm/mrr_singlecoupled.va"
+ahdl_include "./wdm/nldc.va"
+ahdl_include "./wdm/multimode_waveguide.va"
+
+
+endsection tt

@@ -1,0 +1,70 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : tline.va
+Version          : 0.1.0, Tue Feb 27 2024
+Description      : Verilog-A model file for transmission line
+
+Technology       : HPH (Harvard Photonics)
+Library          : HPH (Technology Library)
+
+Created by       : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+module tline(n, ref);
+
+
+    // Parameters
+    parameter integer ucount = 1000;  // TODO: Automate from 'emode'
+    parameter real twr = 0.0;
+    parameter real twl = 5.0e-8/ucount;
+    parameter real twc = 2.0e-11/ucount;
+    parameter real twg = 0.0;
+
+
+    // Signals
+    inout [ucount-1:0] n;
+    inout [ucount-2:0] ref;
+
+    electrical [ucount-1:0] n;
+    electrical [ucount-2:0] ref;
+
+
+    // Variables
+    genvar u;
+
+
+    // Model
+    generate
+
+        //if (ucount>1) begin
+
+            for (u=0; u<ucount-1; u=u+1) begin
+
+                unit #(.twr(twr),.twl(twl),.twc(twc),.twg(twg))
+                inst_unit0 (
+                    n[u], n[u+1], ref[u]
+                );
+
+                unit #(.twr(twr),.twl(twl),.twc(twc/2),.twg(twg/2))
+                inst_unit1 (
+                    n[u], n[u+1], ref[u]
+                );
+
+            end // for u
+
+        //end
+
+    endgenerate
+
+
+endmodule

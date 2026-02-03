@@ -1,0 +1,57 @@
+; ********************************************************************************
+; Organization     : Nano-Design Group, Harvard University
+; Address          : 150 Western Avenue, Allston, MA 02140, USA
+;
+; File             : calview.cellmap
+; Version          : 0.1.0, Mon Apr 28 2025
+; Description      : Cellmap for Parasitic EXtraction (PEX)
+;
+; Process          : HPH (Harvard Photonics)
+; EDA Tool         : Siemens Calbire
+;
+; Created by       : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+; Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+;
+; Changelog
+;     - v0.1.0: Initial release
+; ********************************************************************************
+
+
+; -- Devices
+; ---- Intentional
+;(waveguide  (analogLib res symbol) ((pos PLUS) (neg MINUS)))
+(waveguide (cells waveguide symbol) ((pos Lin) (neg Lout)) ((w W) (l L)))
+
+;(waveheater (analogLib nmos4 symbol) ((d G) (s S) (g D) (b B)) ((nil nrs -1) (nil nrd -1) (nil ng 1)))
+(waveheater (cells waveheater symbol) ((d Va) (s Lout) (g Lin) (b Vb)) ((w W) (l L)))
+
+;(bend_euler (analogLib res symbol) (("Lin<0>" PLUS) ("Lout<0>" MINUS)))
+;(bend_euler (wdm waveguide symbol) ((Lin<0> Lin) (Lout<0> Lout)) ((nil wcount 0)))
+(bend_euler (cells curve symbol) ((Lin<0> Lin) (Lout<0> Lout)))
+;(bend_euler (wdm bend_euler symbol) ((Lin<0> Lin) (Lout<0> Lout)))
+
+; ---- Parasitics
+((p cap c) (analogLib cap symbol) ((PLUS) (MINUS)))
+;((p res r) (analogLib res symbol) ((PLUS) (MINUS)))
+((p res nil) (cells waveguide symbol) ((Lin) (Lout)))
+
+
+; -- Layer Geometry Mapping
+mgc_layer_map( list(
+    list("bkgnd"   '(prBoundary drawing))
+
+    list("WG1"     '(ph_wg1 drawing))
+    list("WG2"     '(ph_wg2 drawing))
+
+    list("WH1"     '(ph_wg1 drawing))
+    list("WH2"     '(ph_wg2 drawing))
+
+    list("met1_dg" '(ph_met1 drawing))
+    list("met2_dg" '(ph_met2 drawing))
+
+    list("wg1_dg"  '(ph_wg1 drawing))
+    list("wg2_dg"  '(ph_wg2 drawing))
+
+    list("wg1_trm" '(ph_wg1 drawing))
+    list("wg2_trm" '(ph_wg2 drawing))
+))

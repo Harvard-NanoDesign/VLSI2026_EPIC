@@ -1,0 +1,270 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : mzi_multi.va
+Version          : 0.1.0, Mon Feb 19 2024
+Description      : Verilog-A model file for mzi_multi;
+                   Models the operation of a generic
+                   multi-arm Mach-Zehnder Interferometer (MZI)
+
+Technology       : HPH (Harvard Photonics)
+Library          : WDM (Wavelength-Domain Multiplexing)
+
+Created by       : Gage Hills, ghills@g.harvard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+module mzi_multi(Lin, Lout, Vh, Ve, Vt, Vsub);
+
+    `include "../utils.va"
+
+
+    // Parameters
+    parameter integer wcount = 1;
+    parameter real    wcenter = 1.55e-6;
+    parameter real    fsr = 100e9;
+    parameter real    ncenter = 2.11;
+    parameter real    nslope = -35000;
+    parameter real    ecenter = -1e-5;
+    parameter real    eslope = 0;
+    parameter string  pmode = "Physics" from '{ "None", "Manual", "Physics" };
+    parameter real    phase = 0;
+    parameter string  lmode = "Length" from '{ "None", "Manual", "Length", "Extinction" };
+    parameter real    loss = 0;
+    parameter real    lcoef = 0.2;
+    parameter string  dmode = "Physics" from '{ "None", "Manual", "Physics" };
+    parameter real    dtime = 1e-12;
+
+    parameter integer branches = 2;
+
+    parameter real    length = 100e-6;
+    parameter real    we = 100e-6;
+    parameter real    jloss = 2;
+
+    parameter real    active = 100e-6;
+    parameter integer segments = 1;
+    parameter string  smode = "Uniform" from '{ "Uniform", "Binary-Weighted", "Custom" };
+    parameter integer bits = 1;
+    parameter string  slist = "0.5,0.5";
+
+    parameter string  imbalancer = "FALSE" from '{ "TRUE", "FALSE" };
+    parameter real    idelta = 0;
+    parameter real    iradius = 0;
+
+    parameter string  tuner = "FALSE" from '{ "TRUE", "FALSE" };
+    parameter real    tlen = 100e-6;
+
+    parameter string  connE = "FALSE" from '{ "TRUE", "FALSE" };
+    parameter integer signals = 2; // TODO: Automate to 'connE == "TRUE" ? 2 : branches+1'
+    parameter string  escE = "FALSE" from '{ "TRUE", "FALSE" };
+    parameter real    wesc = 100e-6;
+
+    parameter real    ecoef = 5e-4;
+    parameter real    efreq = 10e3;
+    parameter real    eres = 0.1;     // per m/m
+    parameter real    echor = 40e-12; // per m
+    parameter real    ecver = 20e-6;  // per m2
+
+    parameter string  heater = "FALSE" from '{ "TRUE", "FALSE" };
+    parameter real    hres = 1e3;
+    parameter real    hcoef = 5e-4;
+    parameter real    hfreq = 10e3;
+
+
+    // Signals
+    input      [0:(2*wcount-1)] Lin;
+    output     [0:(2*wcount-1)] Lout;
+    inout      [(2*branches-1):0] Vh;
+    inout      [(segments*signals-1):0] Ve;
+    inout      [(signals-1):0] Vt;
+    inout      Vsub;
+
+    electrical [0:(2*wcount-1)] Lin;
+    electrical [0:(2*wcount-1)] Lout;
+    electrical [(2*branches-1):0] Vh;
+    electrical [(segments*signals-1):0] Ve;
+    electrical [(signals-1):0] Vt;
+    electrical Vsub;
+
+    electrical [0:(branches*2*wcount-1)] Lsplit;
+    electrical [0:(branches*2*wcount-1)] Lsplit_df;
+    electrical [0:(branches*2*wcount-1)] Lsplit_wg;
+    electrical [0:(branches*2*wcount-1)] Lsplit_eo;
+
+    electrical [0:(2*branches-1)] Vfloat;
+
+
+    // Constants
+    localparam real c0 = `P_C;
+    localparam real pi = `M_PI;
+
+
+    // Variables
+    genvar i;
+    genvar j;
+
+
+    // Model
+    for ( i = 0; i <= 0; i=i+1 ) begin
+
+        y_junction #(
+            .operation("Splitter"),
+            .wcount(wcount),
+            .wcenter(wcenter),
+            .fsr(fsr),
+            .ncenter(ncenter),
+            .nslope(nslope),
+            .ecenter(ecenter),
+            .eslope(eslope),
+            .pmode(pmode),
+            .phase(0),
+            .lmode("Manual"),
+            .loss(jloss),
+            .lcoef(0),
+            .dmode(dmode),
+            .dtime(0),
+            .branches(branches),
+            .length(0),
+            .ports_in(1),
+            .ports_out(branches)
+        ) inst_splitter (
+            Lin, Lsplit
+        );
+
+        waveguide_multi #(
+            .wcount(wcount),
+            .branches(branches),
+            .wcenter(wcenter),
+            .fsr(fsr),
+            .ncenter(ncenter),
+            .nslope(nslope),
+            .ecenter(ecenter),
+            .eslope(eslope),
+            .pmode("Physics"),
+            .phase(phase),
+            .lmode(lmode),
+            .loss(loss),
+            .lcoef(lcoef),
+            .dmode(dmode),
+            .dtime(dtime),
+            .length(2*iradius),
+            .imbalancer(imbalancer),
+            .idelta(idelta),
+            .heater(heater),
+            .hres(hres),
+            .hcoef(hcoef),
+            .hfreq(hfreq)
+        ) inst_imbalancer_multi (
+            Lsplit, Lsplit_df, Vh
+        );
+
+        eo_multi #(
+            .wcount(wcount),
+            .wcenter(wcenter),
+            .fsr(fsr),
+            .ncenter(ncenter),
+            .nslope(nslope),
+            .ecenter(ecenter),
+            .eslope(eslope),
+            .pmode(pmode),
+            .phase(phase),
+            .lmode(lmode),
+            .loss(loss),
+            .lcoef(lcoef),
+            .dmode(dmode),
+            .dtime(dtime),
+            .branches(branches),
+            .length(active),
+            .we(we),
+            .active(active),
+            .segments(segments),
+            .smode(smode),
+            .bits(bits),
+            .slist(slist),
+            .tuner(tuner),
+            .tlen(tlen),
+            .connE(connE),
+            .signals(signals),
+            .escE(escE),
+            .wesc(wesc),
+            .ecoef(ecoef),
+            .efreq(efreq),
+            .eres(eres),
+            .echor(echor),
+            .ecver(ecver)
+        ) inst_eo_multi (
+            Lsplit_df, Lsplit_eo, Ve, Vt, Vsub
+        );
+
+        waveguide_multi #(
+            .wcount(wcount),
+            .branches(branches),
+            .wcenter(wcenter),
+            .fsr(fsr),
+            .ncenter(ncenter),
+            .nslope(nslope),
+            .ecenter(ecenter),
+            .eslope(eslope),
+            .pmode("Physics"),
+            .phase(phase),
+            .lmode(lmode),
+            .loss(loss),
+            .lcoef(lcoef),
+            .dmode(dmode),
+            .dtime(dtime),
+            .length(length-active-2*iradius),
+            .imbalancer("FALSE"),
+            .idelta(0),
+            .heater("FALSE"),
+            .hres(0),
+            .hcoef(0),
+            .hfreq(0)
+        ) inst_waveguide_multi (
+            Lsplit_eo, Lsplit_wg, Vfloat
+        );
+
+        y_junction #(
+            .operation("Combiner"),
+            .wcount(wcount),
+            .wcenter(wcenter),
+            .fsr(fsr),
+            .ncenter(ncenter),
+            .nslope(nslope),
+            .ecenter(ecenter),
+            .eslope(eslope),
+            .pmode(pmode),
+            .phase(0),
+            .lmode("Manual"),
+            .loss(jloss),
+            .lcoef(0),
+            .dmode(dmode),
+            .dtime(0),
+            .branches(branches),
+            .length(0),
+            .ports_in(branches),
+            .ports_out(1)
+        ) inst_combiner (
+            Lsplit_wg, Lout
+        );
+
+    end
+
+
+    analog begin
+
+        for ( i = 0; i < 2*branches; i=i+1 ) begin
+            V(Vfloat[i]) <+ 0;
+        end
+
+    end
+
+
+endmodule

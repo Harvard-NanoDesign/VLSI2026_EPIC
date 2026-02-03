@@ -1,0 +1,60 @@
+# ********************************************************************************
+# Organization     : Nano-Design Group, Harvard University
+# Address          : 150 Western Avenue, Allston, MA 02140, USA
+#
+# File             : hph.mipt
+# Version          : 0.1.0, Wed Mar 26 2025
+# Description      : Process description file for Parasitic EXtraction (PEX)
+#
+# Process          : HPH (Harvard Photonics)
+# EDA Tool         : Siemens Calibre
+#
+# Created by       : Georgios Kyriazidis, gkyriazidis@g.harvard.edu
+# Last Modified by : Georgios Kyriazidis, gkyriazidis@g.harvard.edu
+#
+# Changelog
+#     - v0.1.0: Initial release
+# ********************************************************************************
+
+
+# -- Header
+mipt_version = 2.0
+process = hph
+calibration_type = ALL
+
+# ---- Configuration
+cap_unit = ff
+background_dielectric = 1
+temperature = 27
+
+
+# -- Layers
+# ---- Layer 1 (WG1)
+conductor = PX_WG1 {
+    thickness       = 0.3
+    min_width       = 0.5
+    min_spacing     = 0.1
+    resistivity     = 0.0033
+}
+via = via1 {
+    area            = 2500
+    min_spacing     = 5
+    enclosure_up    = 0
+    enclosure_down  = 0
+    measured_from   = PX_WG1
+    measured_to     = PX_WG2
+    resistance      = 0.00001
+}
+dielectric = IMD1_TEOS {
+    diel_type       = planar
+    thickness       = 45
+    eps             = 1.0
+}
+
+# ---- Layer 2 (WG2)
+conductor = PX_WG2 {
+    thickness       = 0.3
+    min_width       = 1.0
+    min_spacing     = 0.1
+    resistivity     = 0.0033
+}

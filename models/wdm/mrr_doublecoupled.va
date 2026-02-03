@@ -1,0 +1,182 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : mrr_doublecoupled.va
+Version          : 0.1.0, Tue Feb 27 2024
+Description      : Verilog-A model file for mrr_doublecoupled;
+                   Models the operation of a generic
+                   Double-Coupled Micro-Ring Resonator (MRR)
+
+Technology       : HPH (Harvard Photonics)
+Library          : WDM (Wavelength-Domain Multiplexing)
+
+Created by       : Gage Hills, ghills@g.harvard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+module mrr_doublecoupled(Lin, Lthru, Ladd, Ldrop);
+
+    `include "../utils.va"
+
+
+    // Parameters
+    parameter integer wcount = 16;
+    parameter real    wcenter = 1.55e-6;
+    parameter real    fsr = 100e9;
+    parameter real    ncenter = 2.11;
+    parameter real    nslope = -35000;
+    parameter real    ecenter = -1e-5;
+    parameter real    eslope = 0;
+    parameter string  pmode = "Physics" from '{ "Physics" };
+    parameter string  lmode = "Length" from '{ "None", "Manual", "Length", "Extinction" };
+    parameter real    loss = 0;
+    parameter real    lcoef = 0.2;
+    parameter string  dmode = "Physics" from '{ "None", "Physics" };
+    parameter real    dtime = 1e-12;
+
+    parameter real    length = 100e-6;
+
+    //parameter real    coupling_length = 0.1; // TODO
+    parameter real    tau = 0.9;
+
+    // TODO: Add heater
+    parameter string  heater = "FALSE" from '{ "TRUE", "FALSE" };
+    parameter real    hres = 1e3;
+    parameter real    hcoef = 5e-4;
+    parameter real    hfreq = 10e3;
+
+
+    // Signals
+    input      [0:(2*wcount-1)] Lin;
+    output     [0:(2*wcount-1)] Lthru;
+    input      [0:(2*wcount-1)] Ladd;
+    output     [0:(2*wcount-1)] Ldrop;
+
+    electrical [0:(2*wcount-1)] Lin;
+    electrical [0:(2*wcount-1)] Lthru;
+    electrical [0:(2*wcount-1)] Ladd;
+    electrical [0:(2*wcount-1)] Ldrop;
+
+    electrical [0:(2*wcount-1)] LringA;
+    electrical [0:(2*wcount-1)] LringB;
+    electrical [0:(2*wcount-1)] LringC;
+    electrical [0:(2*wcount-1)] LringD;
+
+    electrical [0:1] Vh1;
+    electrical [0:1] Vh2;
+
+
+    // Constants
+    localparam real c0  = `P_C;
+    localparam real pi = `M_PI;
+
+
+    // Variables
+    genvar i;
+
+
+    // Model
+    for ( i = 0; i <= 0; i=i+1 ) begin
+
+        d_coupler #(
+            .wcount(wcount),
+            .wcenter(wcenter),
+            .fsr(fsr),
+            .ncenter(ncenter),
+            .nslope(nslope),
+            .ecenter(ecenter),
+            .eslope(eslope),
+            .pmode("None"), // TODO: add support for wavelength-dependent phase shift ("Physics")
+            .phase(0),      // TODO: remove this from d_coupler
+            .loss(0),       // NOTE: 0 loss in coupler
+            .lmode("None"),
+            .lcoef(0),
+            .dmode("None"), // NOTE: 0 delay in coupler
+            .dtime(0),
+            .length(0),     // NOTE: 0 length
+            .tau(tau)
+        ) inst_d_coupler_1 (
+            {Lin, LringD}, {Lthru, LringA}
+        );
+
+        d_coupler #(
+            .wcount(wcount),
+            .wcenter(wcenter),
+            .fsr(fsr),
+            .ncenter(ncenter),
+            .nslope(nslope),
+            .ecenter(ecenter),
+            .eslope(eslope),
+            .pmode("None"), // TODO: add support for wavelength-dependent phase shift ("Physics")
+            .phase(0),      // TODO: remove this from d_coupler
+            .loss(0),       // NOTE: 0 loss in coupler
+            .lmode("None"),
+            .lcoef(0),
+            .dmode("None"), // NOTE: 0 delay in coupler
+            .dtime(0),
+            .length(0),     // NOTE: 0 length
+            .tau(tau)
+        ) inst_d_coupler_2 (
+            {Ladd, LringB}, {Ldrop, LringC}
+        );
+
+        waveguide #(
+            .length(0.5 * length),  // NOTE: split length evenly among both waveguides
+            .wcount(wcount),
+            .wcenter(wcenter),
+            .fsr(fsr),
+            .ncenter(ncenter),
+            .nslope(nslope),
+            .ecenter(ecenter),
+            .eslope(eslope),
+            .pmode("Physics"),      // TODO: enable relative phase difference
+            .phase(0),              // NOTE: doesn't matter when pmode == "Physics"
+            .lmode(lmode),
+            .loss(0.5 * loss),      // NOTE: loss in dB, so split it evenly among both waveguides
+            .lcoef(lcoef),          // NOTE: coefficient is the same regardless of length
+            .dmode(dmode),
+            .dtime(0.5 * dtime),    // NOTE: split delay evenly among both waveguides
+            .heater("FALSE"),       // TODO: add heater support
+            .hres(hres),
+            .hcoef(hcoef),
+            .hfreq(hfreq)
+        ) inst_waveguide_1 (
+            LringA, LringB, Vh1
+        );
+
+        waveguide #(
+            .length(0.5 * length),  // NOTE: split length evenly among both waveguides
+            .wcount(wcount),
+            .wcenter(wcenter),
+            .fsr(fsr),
+            .ncenter(ncenter),
+            .nslope(nslope),
+            .ecenter(ecenter),
+            .eslope(eslope),
+            .pmode("Physics"),      // TODO: enable relative phase difference
+            .phase(0),              // NOTE: doesn't matter when pmode == "Physics"
+            .lmode(lmode),
+            .loss(0.5 * loss),      // NOTE: loss in dB, so split it evenly among both waveguides
+            .lcoef(lcoef),          // NOTE: coefficient is the same regardless of length
+            .dmode(dmode),
+            .dtime(0.5 * dtime),    // NOTE: split delay evenly among both waveguides
+            .heater("FALSE"),       // TODO: add heater support
+            .hres(hres),
+            .hcoef(hcoef),
+            .hfreq(hfreq)
+        ) inst_waveguide_2 (
+            LringC, LringD, Vh2
+        );
+
+    end // for i
+
+
+endmodule

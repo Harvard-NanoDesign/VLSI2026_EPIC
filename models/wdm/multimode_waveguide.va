@@ -1,0 +1,153 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : multimode_waveguide.va
+Version          : 0.1.0, Mon Feb 19 2024
+Description      : Verilog-A model file for multimode_waveguide;
+                   Models the operation of a generic
+                   multimode waveguide. Useful for MMI/Directional Coupler
+                   applications in Wavelength-Domain Multiplexing (WDM) systems.
+
+Technology       : HPH (Harvard Photonics)
+Library          : WDM (Wavelength-Domain Multiplexing)
+
+Created by       : John Davis, johndavis@g.harvard.edu
+Last Modified by : John Davis, johndavis@g.harvard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+`define DEBUG
+module multimode_waveguide(Lin, Lout);
+
+    `include "../utils.va"
+
+
+    // Parameters
+    parameter integer wcount = 1; // Number of wavelengths
+    parameter real    wcenter = 1.55e-6; // Center wavelength for all modes [meters]
+    parameter real    optical_frequency_spacing = 100e9; //This is called fsr in other files. I prefer this. [Hz]
+
+    parameter integer mode_count = 2; // Number of modes in the waveguide
+    parameter string  ncenter = "2.11, 2.00"; // Refractive index for each mode [RIU]
+    parameter string  nslope = "-35000, -35000"; // Refractive index dispersion for each mode [RIU/meter (optical wavelength)]
+
+    parameter string  lcoef  = "0.2, 0.2"; // Loss coefficient for each mode in Length mode [dB/meter]
+
+    parameter real    length = 100e-6; // Length of the waveguide [meters]
+
+    // Signals
+    input      [0:(2*wcount*mode_count-1)] Lin;
+    output     [0:(2*wcount*mode_count-1)] Lout;
+
+    electrical [0:(2*wcount*mode_count-1)] Lin;
+    electrical [0:(2*wcount*mode_count-1)] Lout;
+
+    // Constants
+    localparam real pi = `M_PI;
+    localparam real c0 = `P_C;
+
+    // Variables
+    
+
+    genvar ii;
+    integer mi, wi;
+
+    real dw, wcurrent;
+    real dn, ncurrent, neff;
+
+    real Lin_re_var, Lin_im_var;
+    real Lout_re_var, Lout_im_var;
+    real Lin_re_eff, Lin_im_eff;
+
+    real ncenter_current, nslope_current;
+    real phase_current;
+    real loss_current, lcoef_current;
+    real dtime_current;
+
+    real loss_eff;
+    real attenuation;
+
+    real velocity_phase;
+    real velocity_group;
+    real delay_phase;
+    real delay_group;
+
+    real phase_rad;
+    real phase_eff;
+    real rot_mat_r0_c0;
+    real rot_mat_r0_c1;
+    real rot_mat_r1_c0;
+    real rot_mat_r1_c1;
+
+    // Model
+    analog begin
+
+        for (ii=0; ii<mode_count*wcount; ii=ii+2) begin
+            mi = ii / (2*wcount); // mode index
+            wi = ii % (2*wcount); // wavelength index
+
+            //Print ii, mi, wi
+            //$strobe("ii: %0d, mi: %0d, wi: %0d", ii, mi, wi);
+
+            ncenter_current = list_select_4d(ncenter, 0,0,0,mi);
+            nslope_current = list_select_4d(nslope, 0,0,0,mi);
+
+            if (wcount>1) begin
+                wcurrent = calculateWavelength(wcount, wcenter, optical_frequency_spacing, wi);
+                dw = wcurrent-wcenter;
+                ncurrent = ncenter_current + nslope_current*dw;
+            end
+            else begin
+                wcurrent = wcenter;
+                ncurrent = ncenter_current;
+            end
+            
+            dn = 0;
+            neff = ncurrent + dn;
+
+            loss_eff = 0;
+            lcoef_current = list_select_4d(lcoef, 0,0,0,mi);
+            loss_eff = loss_eff + lcoef_current*length*1e2;
+
+
+            attenuation = 1-pow(10, -loss_eff/20); // divide by 20 since this is e-field
+
+           
+            velocity_phase = c0/neff;
+            velocity_group = c0/(neff-wcurrent*nslope_current);
+            delay_phase = length/velocity_phase;
+            delay_group = length/velocity_group;
+
+            phase_rad = ncurrent*length/wcurrent * 2*pi;
+
+            phase_eff = absdelay( phase_rad, delay_phase, 1 );
+
+            Lin_re_var = V(Lin[ii]);
+            Lin_im_var = V(Lin[ii+1]);
+            Lin_re_eff = absdelay( Lin_re_var, delay_group, 1 );
+            Lin_im_eff = absdelay( Lin_im_var, delay_group, 1 );
+
+            // sin() and cos() take radians as inputs
+            rot_mat_r0_c0 =      cos( phase_eff );
+            rot_mat_r0_c1 = -1 * sin( phase_eff );
+            rot_mat_r1_c0 =      sin( phase_eff );
+            rot_mat_r1_c1 =      cos( phase_eff );
+
+            Lout_re_var = (1-attenuation)*(rot_mat_r0_c0 * Lin_re_eff + rot_mat_r0_c1 * Lin_im_eff);
+            Lout_im_var = (1-attenuation)*(rot_mat_r1_c0 * Lin_re_eff + rot_mat_r1_c1 * Lin_im_eff);
+
+            V(Lout[ii])   <+ Lout_re_var;
+            V(Lout[ii+1]) <+ Lout_im_var;
+                
+        end
+
+    end
+
+
+endmodule

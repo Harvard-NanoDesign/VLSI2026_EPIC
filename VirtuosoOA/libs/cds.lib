@@ -1,0 +1,5 @@
+DEFINE hph  ./hph
+DEFINE wdm  ./wdm
+DEFINE hln  ./hln
+DEFINE hsp  ./hsp
+DEFINE tmp  ./tmp

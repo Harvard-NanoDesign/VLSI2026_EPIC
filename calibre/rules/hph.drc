@@ -1,0 +1,22 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : hph.drc
+Version          : 0.1.0, Wed Mar 26 2025
+Description      : Design Rule Check (DRC) rules
+
+Process          : HPH (Harvard Photonics)
+EDA Tool         : Siemens Calibre
+
+Created by       : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+TITLE "HPH Calibre DRC File"
+
+INCLUDE $FDK_HOME/calibre/rules/hph.rul

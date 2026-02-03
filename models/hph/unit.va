@@ -1,0 +1,56 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : unit.va
+Version          : 0.1.0, Mon Apr 28 2025
+Description      : Verilog-A model file for transmission line unit
+
+Technology       : HPH (Harvard Photonics)
+Library          : HPH (Technology Library)
+
+Created by       : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+module unit(p, q, ref);
+
+
+    // Parameters
+    parameter real twr = 0.0;
+    parameter real twl = 5.0e-11;
+    parameter real twc = 2.0e-14;
+    parameter real twg = 0.0;
+
+
+    // Signals
+    inout p;
+    inout ref;
+    inout q;
+
+    electrical p;
+    electrical ref;
+    electrical q;
+    electrical int;
+
+
+    // Model
+    analog begin
+
+        //V(p, q) <+ twr*I(p, int) + twl*ddt(I(int, q));
+        //V(p, q) <+ twl*ddt(I(p, q));
+        V(p, int) <+ twr*I(p, int);
+        V(int, q) <+ twl*ddt(I(int, q));
+        I(q, ref) <+ twc*ddt(V(q, ref)) + twg*V(q, ref);
+
+    end // analog
+
+
+endmodule

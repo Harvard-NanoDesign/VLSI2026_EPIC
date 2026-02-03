@@ -1,0 +1,221 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : photodiode.va
+Version          : 0.1.0, Thu Oct 9 2025
+Description      : Verilog-A model file for photodiode;
+                   Model the operation of a generic photodiode
+
+Technology       : HPH (Harvard Photonics)
+Library          : HPH (Technology Library)
+
+Created by       : Georgios Kyriazidis, gkyriazidis@g.harvard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.harvard.edu
+
+Changelog
+    - v1.0.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+//`define DEBUG
+`define NOISE
+`ifdef NOISE
+    `define NOISE_SHOT
+    `define NOISE_DARK
+`endif
+
+module photodiode(Lin, Vp, Vn);
+
+    `include "../utils.va"
+
+
+    // Parameters
+    parameter integer wcount = 1;
+    parameter real    wcenter = 1.55e-6;
+    parameter real    fsr = 100e9;
+
+    parameter real    lcenter = 1.55e-6;
+    parameter real    lband = 100e9;
+
+    parameter real    js = 1e-14;
+
+    parameter real    ecoef = 1;
+    parameter real    efreq = 100e9;
+
+    parameter real    rjunc = 10;
+    parameter real    cjunc = 10e-15;
+    parameter real    gleak = 0;
+
+    parameter string  noise = "FALSE" from '{ "TRUE", "FALSE" };
+    parameter real    res = 1e-12;
+    //parameter real    smooth = 0.0;
+
+    parameter integer seed_ph = 12345;  // RNG seed for photon noise
+    parameter integer seed_dc = 54321;  // RNG seed for dark-current noise
+    /*
+    parameter integer seed_ph = $random();  // RNG seed for photon noise
+    parameter integer seed_dc = $random();  // RNG seed for dark-current noise
+    */
+
+
+    // Signals
+    input  [0:(2*wcount-1)] Lin;
+    inout  Vp, Vn;
+
+    electrical [0:(2*wcount-1)] Lin;
+    electrical Vp, Vn;
+
+    electrical [0:1] Vint;
+
+
+    // Constants
+    localparam real pi = `M_PI;
+    localparam real c0 = `P_C;
+    localparam real qe = `P_Q;
+    localparam real hp = `P_H;
+    
+    localparam real n = 1.0;
+
+
+    // Variables
+    genvar i;
+
+    real prev_time, dt;
+    real vt;
+    real ee = (hp*c0/lcenter);
+
+    real Lin_re_var, Lin_im_var;
+    real Pin_var, Pin_eff;
+    real Peff_samp, Peff_var;
+
+    real Vpn_var;
+    real Ieff_var;
+    real Idark_samp, Idark_var;
+
+    real mu_ph, mu_dc;
+    integer Nph, Ndc;
+
+
+    // Model
+    analog initial begin
+
+        vt = `P_K*$temperature/qe;
+
+    end
+
+    analog begin
+
+        // Time calculatiojn
+        dt = $abstime - prev_time;
+        prev_time = $abstime;
+        //$bound_step(res);
+
+        // Input voltage, power
+        Vpn_var = V(Vint[0],Vint[1]);
+        Pin_var = 0.0;
+        for (i=0; i<wcount; i=i+1) begin
+            Lin_re_var = V(Lin[2*i]);
+            Lin_im_var = V(Lin[2*i+1]);
+
+            Pin_var = Pin_var + (Lin_re_var*Lin_re_var+Lin_im_var*Lin_im_var);
+        end
+        Pin_var = Pin_var / (wcount*wcount); // From DFT
+        if (Pin_var < 0.0) Pin_var = 0.0;
+
+    `ifdef DEBUG
+        $strobe("Pin: %g", Pin_var);
+    `endif
+        Pin_eff = laplace_nd(Pin_var, {1}, {1, 1/(2*pi*efreq)});
+
+        Ieff_var = js*(limexp(Vpn_var/(n*vt))-1.0) + gleak*Vpn_var;
+`ifdef NOISE_SHOT
+        if (noise == "TRUE") begin
+            @(initial_step) begin
+                Peff_samp = Pin_eff;
+                Peff_var  = Pin_eff;
+            end
+
+            // Note: Approximating around center wavelength
+            mu_ph = (Pin_eff / ee) * dt;
+            if (mu_ph > 0.0) begin
+                Nph = $rdist_poisson(seed_ph, mu_ph);
+                Peff_samp = (Nph / dt) * ee;
+            end
+            else begin
+                Peff_samp = 0.0;
+            end
+    `ifdef DEBUG
+            $strobe("Peff: %g", Peff_samp);
+    `endif
+
+            /*
+            if (smooth > 0.0) begin
+                Peff_var  = transition(Peff_samp, 0.0, smooth*dt);
+            end else begin
+                Peff_var  = Peff_samp;
+            end
+            */
+            if (res > 0.0) begin
+                Peff_var  = transition(Peff_samp, 0.0, max(res,dt));
+            end else begin
+                Peff_var  = Peff_samp;
+            end
+        end
+        else begin
+            Peff_var = Pin_eff;
+        end
+`else
+        Peff_var = Pin_eff;
+`endif
+
+`ifdef NOISE_DARK
+        @(initial_step) begin
+            Idark_samp = 0.0;
+            Idark_var  = 0.0;
+        end
+
+        if (noise == "TRUE") begin
+            mu_dc = (abs(Ieff_var) * dt) / qe;
+            if (mu_dc > 0.0) begin
+                Ndc = $rdist_poisson(seed_dc, mu_dc);
+                Idark_samp = (qe/dt) * (Ndc - mu_dc);
+            end
+            else begin
+                Idark_samp = 0.0;
+            end
+    `ifdef DEBUG
+            $strobe("Idark: %g", Idark_samp);
+    `endif
+
+            /*
+            if (smooth > 0.0) begin
+                Idark_var = transition(Idark_samp, 0.0, smooth*dt);
+            end else begin
+                Idark_var = Idark_samp;
+            end
+            */
+            if (res > 0.0) begin
+                Idark_var = transition(Idark_samp, 0.0, max(res,dt));
+            end else begin
+                Idark_var = Idark_samp;
+            end
+        end
+`else
+        @(initial_step) begin
+            Idark_var = 0.0;
+        end
+`endif
+
+        // Circuit Model
+        I(Vp,Vint[0]) <+ V(Vp,Vint[0])/(rjunc/2);
+        I(Vint[0],Vint[1]) <+ ecoef*Peff_var + Ieff_var + cjunc*ddt(Vpn_var) + Idark_var;
+        I(Vint[1],Vn) <+ V(Vint[1],Vn)/(rjunc/2);
+
+    end // analog
+
+
+endmodule

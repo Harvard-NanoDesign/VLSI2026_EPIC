@@ -1,0 +1,54 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : joiner.va
+Version          : 1.0.0, Tue Feb 27 2024
+Description      : Verilog-A model file for joiner;
+                   Combines Real & Imaginary input ports
+                   to form the supported R-I output port
+
+Technology       : HPH (Harvard Photonics)
+Library          : HPH (Technology Library)
+
+Created by       : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v1.0.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+module joiner(Lin_re, Lin_im, Lout);
+
+    // Parameters
+    parameter integer wcount = 1;
+
+
+    // Signals
+    input  [(wcount-1):0] Lin_re, Lin_im;
+    output [0:(2*wcount-1)] Lout;
+
+    electrical [(wcount-1):0] Lin_re, Lin_im;
+    electrical [0:(2*wcount-1)] Lout;
+
+
+    // Variables
+    genvar i;
+
+
+    // Model
+    analog begin
+
+        for (i=0; i<wcount; i=i+1) begin
+            V(Lout[2*i])   <+ V(Lin_re[i]);
+            V(Lout[2*i+1]) <+ V(Lin_im[i]);
+        end
+
+    end // analog
+
+
+endmodule

@@ -1,0 +1,54 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : attenuator.va
+Version          : 1.0.0, Tue Feb 27 2024
+Description      : Verilog-A model file for attenuator;
+                   Applies attenuation to input port
+
+Technology       : HPH (Harvard Photonics)
+Library          : HPH (Technology Library)
+
+Created by       : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v1.0.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+module attenuator(Lin, Lout);
+
+    // Parameters
+    parameter integer wcount = 1;
+    parameter real loss = 0;
+
+
+    // Signals
+    input  [0:(2*wcount-1)] Lin;
+    output [0:(2*wcount-1)] Lout;
+
+    electrical [0:(2*wcount-1)] Lin;
+    electrical [0:(2*wcount-1)] Lout;
+
+
+    // Variables
+    genvar i;
+
+
+    // Model
+    analog begin
+
+        for (i=0; i<wcount; i=i+1) begin
+            V(Lout[2*i])   <+ (1-loss)*V(Lin[2*i]);
+            V(Lout[2*i+1]) <+ (1-loss)*V(Lin[2*i+1]);
+        end
+
+    end // analog
+
+
+endmodule

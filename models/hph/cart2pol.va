@@ -1,0 +1,63 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : cart2pol.va
+Version          : 1.0.0, Tue Feb 27 2024
+Description      : Verilog-A model file for cart2pol;
+                   Transforms the R-I input port
+                   to form the separate Amplitude & Phase output ports
+
+Technology       : HPH (Harvard Photonics)
+Library          : HPH (Technology Library)
+
+Created by       : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v1.0.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+module cart2pol(Lin, Lout_am, Lout_ph);
+
+    // Parameters
+    parameter integer wcount = 1;
+
+
+    // Signals
+    input  [0:(2*wcount-1)] Lin;
+    output [(wcount-1):0] Lout_am, Lout_ph;
+
+    electrical [0:(2*wcount-1)] Lin;
+    electrical [(wcount-1):0] Lout_am;
+    rotational [(wcount-1):0] Lout_ph;
+
+
+    // Variables
+    genvar i;
+    real Lin_re_var, Lin_im_var;
+    real Lout_am_var, Lout_ph_var;
+
+
+    // Model
+    analog begin
+
+        for (i=0; i<wcount; i=i+1) begin
+            Lin_re_var = V(Lin[2*i]);
+            Lin_im_var = V(Lin[2*i+1]);
+
+            Lout_am_var = sqrt(pow(Lin_re_var,2)+pow(Lin_im_var,2));
+            Lout_ph_var = atan2(Lin_im_var, Lin_re_var);
+
+            V(Lout_am[i]) <+ Lout_am_var;
+            Theta(Lout_ph[i]) <+ Lout_ph_var;
+        end
+
+    end // analog
+
+
+endmodule

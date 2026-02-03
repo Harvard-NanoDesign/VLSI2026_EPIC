@@ -1,0 +1,124 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : mat2x2.va
+Version          : 1.0.0, Wed Jul 16 2025
+Description      : Verilog-A model file for 2x2 transfer matrix 
+                   with two inputs and two outputs
+
+Technology       : HPH (Harvard Photonics)
+Library          : HPH (Technology Library)
+
+Created by       : John Davis, johndavis@g.haravard.edu
+Last Modified by : John Davis, johndavis@g.haravard.edu
+
+Changelog
+    - v1.0.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+module mat2x2(Lin0, Lin1, Lout0, Lout1);
+
+    `include "../utils.va"
+
+    // Parameters
+    parameter integer wcount = 1; 
+
+    parameter string matrix = "1.0,0.0; 0.0,0.0| 0.0,0.0; 1.0,0.0";  // m10_re, m10_im; m11_re, m11_im
+
+    // Signals
+    input  [0:(2*wcount-1)] Lin0, Lin1;
+    output [0:(2*wcount-1)] Lout0, Lout1;
+
+    electrical [0:(2*wcount-1)] Lin0, Lin1;
+    electrical [0:(2*wcount-1)] Lout0, Lout1;
+
+    // Variables
+    genvar i;
+    integer ii;
+    real Lin_re_var, Lin_im_var;
+    real Lout_am_var, Lout_ph_var;
+
+    real matrix_data [0:8*wcount-1]; // Matrix array flattened and floated. This gets set during initial so we're not doing string stuff at all time steps
+
+
+    // Model
+    analog begin
+        @(initial_step) begin //This is the dc op calculation. With DC op disabled idk what happens
+            for (ii=0; ii<wcount; ii=ii+1) begin
+                matrix_data[8*ii+0] = list_select_4d(matrix, ii, 0, 0, 0);
+                matrix_data[8*ii+1] = list_select_4d(matrix, ii, 0, 0, 1);
+                matrix_data[8*ii+2] = list_select_4d(matrix, ii, 0, 1, 0);
+                matrix_data[8*ii+3] = list_select_4d(matrix, ii, 0, 1, 1);
+                matrix_data[8*ii+4] = list_select_4d(matrix, ii, 1, 0, 0);
+                matrix_data[8*ii+5] = list_select_4d(matrix, ii, 1, 0, 1);
+                matrix_data[8*ii+6] = list_select_4d(matrix, ii, 1, 1, 0);
+                matrix_data[8*ii+7] = list_select_4d(matrix, ii, 1, 1, 1);
+            end
+        end
+        for (i=0; i<wcount; i=i+1) begin
+            /*
+            V(Lout0[2*i])   <+  list_select(matrix, 4*i + 2*0 + 1*0 + 1) * V(Lin0[2*i]) - 
+                                list_select(matrix, 4*i + 2*0 + 1*1 + 1) * V(Lin0[2*i+1]) + 
+                                list_select(matrix, 4*i + 2*1 + 1*0 + 1) * V(Lin1[2*i]) -
+                                list_select(matrix, 4*i + 2*1 + 1*1 + 1) * V(Lin1[2*i+1]);
+            V(Lout0[2*i+1]) <+  list_select(matrix, 4*i + 2*0 + 1*0 + 1) * V(Lin0[2*i+1]) + 
+                                list_select(matrix, 4*i + 2*0 + 1*1 + 1) * V(Lin0[2*i]) + 
+                                list_select(matrix, 4*i + 2*1 + 1*0 + 1) * V(Lin1[2*i+1]) +
+                                list_select(matrix, 4*i + 2*1 + 1*1 + 1) * V(Lin1[2*i]);
+            V(Lout1[2*i])   <+  list_select(matrix, 4*i + 2*2 + 1*0 + 1) * V(Lin0[2*i]) - 
+                                list_select(matrix, 4*i + 2*2 + 1*1 + 1) * V(Lin0[2*i+1]) + 
+                                list_select(matrix, 4*i + 2*3 + 1*0 + 1) * V(Lin1[2*i]) -
+                                list_select(matrix, 4*i + 2*3 + 1*1 + 1) * V(Lin1[2*i+1]);
+            V(Lout1[2*i+1]) <+  list_select(matrix, 4*i + 2*2 + 1*0 + 1) * V(Lin0[2*i+1]) + 
+                                list_select(matrix, 4*i + 2*2 + 1*1 + 1) * V(Lin0[2*i]) + 
+                                list_select(matrix, 4*i + 2*3 + 1*0 + 1) * V(Lin1[2*i+1]) +
+                                list_select(matrix, 4*i + 2*3 + 1*1 + 1) * V(Lin1[2*i]);
+            */
+            /*
+            V(Lout0[2*i])   <+ list_select_4d(matrix, i, 0, 0, 0) * V(Lin0[2*i]) - 
+                                list_select_4d(matrix, i, 0, 0, 1) * V(Lin0[2*i+1]) + 
+                                list_select_4d(matrix, i, 0, 1, 0) * V(Lin1[2*i]) -
+                                list_select_4d(matrix, i, 0, 1, 1) * V(Lin1[2*i+1]);
+            V(Lout0[2*i+1]) <+  list_select_4d(matrix, i, 0, 0, 0) * V(Lin0[2*i+1]) + 
+                                list_select_4d(matrix, i, 0, 0, 1) * V(Lin0[2*i]) + 
+                                list_select_4d(matrix, i, 0, 1, 0) * V(Lin1[2*i+1]) +
+                                list_select_4d(matrix, i, 0, 1, 1) * V(Lin1[2*i]);
+            V(Lout1[2*i])   <+  list_select_4d(matrix, i, 1, 0, 0) * V(Lin0[2*i]) - 
+                                list_select_4d(matrix, i, 1, 0, 1) * V(Lin0[2*i+1]) + 
+                                list_select_4d(matrix, i, 1, 1, 0) * V(Lin1[2*i]) -
+                                list_select_4d(matrix, i, 1, 1, 1) * V(Lin1[2*i+1]);
+            V(Lout1[2*i+1]) <+  list_select_4d(matrix, i, 1, 0, 0) * V(Lin0[2*i+1]) + 
+                                list_select_4d(matrix, i, 1, 0, 1) * V(Lin0[2*i]) + 
+                                list_select_4d(matrix, i, 1, 1, 0) * V(Lin1[2*i+1]) +
+                                list_select_4d(matrix, i, 1, 1, 1) * V(Lin1[2*i]);
+            */
+            /**/
+            V(Lout0[2*i])   <+  matrix_data[8*i+0] * V(Lin0[2*i]) - 
+                                matrix_data[8*i+1] * V(Lin0[2*i+1]) + 
+                                matrix_data[8*i+2] * V(Lin1[2*i]) -
+                                matrix_data[8*i+3] * V(Lin1[2*i+1]);
+            V(Lout0[2*i+1]) <+  matrix_data[8*i+0] * V(Lin0[2*i+1]) + 
+                                matrix_data[8*i+1] * V(Lin0[2*i]) + 
+                                matrix_data[8*i+2] * V(Lin1[2*i+1]) +
+                                matrix_data[8*i+3] * V(Lin1[2*i]);
+            V(Lout1[2*i])   <+  matrix_data[8*i+4] * V(Lin0[2*i]) - 
+                                matrix_data[8*i+5] * V(Lin0[2*i+1]) + 
+                                matrix_data[8*i+6] * V(Lin1[2*i]) -
+                                matrix_data[8*i+7] * V(Lin1[2*i+1]);
+            V(Lout1[2*i+1]) <+  matrix_data[8*i+4] * V(Lin0[2*i+1]) + 
+                                matrix_data[8*i+5] * V(Lin0[2*i]) + 
+                                matrix_data[8*i+6] * V(Lin1[2*i+1]) +
+                                matrix_data[8*i+7] * V(Lin1[2*i]);
+            /**/
+
+        end
+
+    end // analog
+
+
+endmodule

@@ -1,0 +1,609 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : eo_multi.va
+Version          : 0.1.0, Mon Apr 29 2024
+Description      : Verilog-A model file for eo_multi;
+                   Models the operation of a generic
+                   multi-branch Electro-Optical (EO) modulator
+
+Technology       : HPH (Harvard Photonics)
+Library          : WDM (Wavelength-Domain Multiplexing)
+
+Created by       : Gage Hills, ghills@g.harvard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.harvard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+//`define DEBUG
+
+module eo_multi(Lin, Lout, Ve, Vt);
+
+    `include "../utils.va"
+
+
+    // Parameters
+    parameter integer wcount = 1;
+    parameter real    wcenter = 1.55e-6;
+    parameter real    fsr = 100e9;
+
+    parameter real    ncenter = 2.00;
+    parameter real    nslope = -35000;
+    parameter real    ecenter = 1e-6;
+    parameter real    eslope = 0;
+
+    parameter string  pmode = "Physics" from '{ "None", "Manual", "Physics" };
+    parameter real    phase = 0;
+
+    parameter string  dmode = "Physics" from '{ "None", "Manual", "Physics" };
+    parameter real    dtime = 1e-12;
+
+    parameter string  lmode = "Length" from '{ "None", "Manual", "Length", "Extinction", "Junction" };
+    parameter real    loss = 0; // for "Manual"
+    parameter real    lcoef = 1.0; // for "Length"
+    parameter string  llist = "1000,10,1,17.5,65,0.05"; // [dB/cm] for "Junction"
+
+    parameter string  tmode = "None" from '{ "None", "Uniform", "Differential", "Distribution" };
+    parameter real    tbase = $temperature;
+    parameter real    toffset = 0;
+    parameter real    tstep = 0;
+    parameter string  tlist = "";
+    parameter real    tslope = 1e-5;
+
+    parameter integer branches = 2;
+    parameter real    length = 0;
+
+    parameter integer signals = 2;
+    parameter real    active = 100e-6;
+    parameter integer segments = 1;
+    parameter string  smode = "None" from '{ "None", "Uniform", "Binary-Weighted", "Inverse-Sine", "Custom" };
+    parameter integer bits = 1;
+    parameter string  slist = "0.5,0.5";
+
+    parameter string  tuner = "FALSE" from '{ "TRUE", "FALSE" };
+    parameter real    tlen = 100e-6;
+
+    parameter string  share = "FALSE" from '{ "TRUE", "FALSE" };
+    parameter string  mmode = "Linear" from '{ "Linear", "Exponential", "Power", "Junction" };
+    parameter integer mstep = 1;
+    parameter string  eolist = "5e-4"; // for "Linear"
+    parameter real    eofreq = 10e3;
+
+    parameter integer ucount = 1;
+
+    localparam real tdevice = tbase+toffset;
+
+
+    // Signals
+    input      [0:(branches*2*wcount-1)] Lin;
+    output     [0:(branches*2*wcount-1)] Lout;
+    inout      [(ucount*segments*signals-1):0] Ve;
+    inout      [signals-1:0] Vt;
+
+    electrical [0:(branches*2*wcount-1)] Lin;
+    electrical [0:(branches*2*wcount-1)] Lout;
+    electrical [(ucount*segments*signals-1):0] Ve;
+    electrical [signals-1:0] Vt;
+
+    electrical [((ucount*segments+1)*2*branches-1):0] Vapp; // Note: +1 for tuner
+    electrical [((ucount*segments+1)*2*branches-1):0] Vint; // Note: +1 for tuner
+
+
+    // Constants
+    localparam real c0 = `P_C;
+    localparam real pi = `M_PI;
+    localparam real RT = 300.15; //27oC
+
+
+    // Variables
+    genvar i;
+    genvar b; // for branches
+    genvar s; // for segments
+    genvar u; // for units
+    integer v, k;
+
+    //real dw, wcurrent;
+    real wcurrent;
+    real ncurrent, neff;
+    real dnEO [0:ucount*segments-1], dnT [0:ucount*segments-1], dn_part [0:ucount*segments-1];
+    real ecurrent;
+
+    real Lin_re_var, Lin_im_var;
+    real Lout_re_var, Lout_im_var;
+    real Lin_re_eff, Lin_im_eff;
+
+    //real Vpn_var [0:branches*(ucount*segments+1)];
+    //real Vpn_eff [0:branches*(ucount*segments+1)];
+    real Vpn_var;
+    real Vpn_eff [0:ucount*segments-1];
+
+    real parts_weight [0:ucount*segments-1];
+    real weight_tmp;
+
+    real eocoefs [0:22];
+    real lcoefs [0:5];
+
+    real loss_part [0:ucount*segments-1];
+    real loss_dB, loss_eff;
+    real attenuation;
+
+    real velocity_phase;
+    real velocity_group;
+    real delay_phase;
+    real delay_group;
+
+    real tmp;
+
+    real phase_rad;
+    real phase_eff;
+    real rot_mat_r0_c0;
+    real rot_mat_r0_c1;
+    real rot_mat_r1_c0;
+    real rot_mat_r1_c1;
+
+    genvar segments_genvar;
+    genvar ucount_genvar;
+    genvar wcount_genvar;
+
+
+    // Calculations
+    localparam real w_relax = 2*pi*eofreq;
+
+    electrical [(ucount*segments+1)*branches-1:0] Vraw;
+    electrical [(ucount*segments+1)*branches-1:0] Veff;
+    /*
+    localparam real C_relax = ( w_relax == 0 ? 1e-30 : 1e-12 );
+    localparam real R_relax = ( w_relax == 0 ? 1e15 : 1/(w_relax*C_relax) );
+    */
+    localparam real C_relax = 1e-12;
+    localparam real R_relax = 1/(w_relax*C_relax);
+
+
+    // Model
+    real _ws [0:wcount-1];
+    real _ns [0:wcount-1];
+    real _es [0:wcount-1];
+    real wi, dw, ni, ei;
+    analog initial begin
+
+        $write("Wavelengths (w,n,e):");
+
+        for (k=0; k<wcount; k=k+1) begin
+
+            if (wcount>1) begin
+                wi = calculateWavelength(wcount, wcenter, fsr, k);
+                dw = wi-wcenter;
+                ni = ncenter + nslope*dw;
+                ei = ecenter + eslope*dw;
+            end
+            else begin
+                wi = wcenter;
+                ni = ncenter;
+                ei = ecenter;
+            end
+
+            _ws[k] = wi;
+            _ns[k] = ni;
+            _es[k] = ei;
+
+            $write("\t%d: %g, %g, %g", k, wi,ni,ei);
+
+        end
+
+        for (k=0; k<ucount*segments; k=k+1) begin
+
+            if (ucount > 1) begin
+                parts_weight[k] = 1/(1.0*ucount);
+            end else begin
+                parts_weight[k] = segmentation(segments, smode, bits, slist, k+1);
+            end
+    `ifdef DEBUG
+            $strobe("part[%d]: %g", k, parts_weight[k]);
+    `endif
+
+        end
+
+        if (mmode == "Linear") begin
+            eocoefs[0] = list_select({eolist,",0.0"},1);
+        end else if (mmode == "Exponential") begin
+            eocoefs[0] = list_select({eolist,",0.0"},1);
+            eocoefs[1] = list_select({eolist,",0.0"},2);
+        end else if (mmode == "Power") begin
+            eocoefs[0] = list_select({eolist,",0.0"},1);
+            eocoefs[1] = list_select({eolist,",0.0"},2);
+        end else if (mmode == "Junction") begin
+            eocoefs[0]  = list_select({eolist,",0.0"},1);   // Index.v0
+            eocoefs[1]  = list_select({eolist,",0.0"},2);   // Index.r0
+            eocoefs[2]  = list_select({eolist,",0.0"},3);   // Index.v1
+            eocoefs[3]  = list_select({eolist,",0.0"},4);   // Index.r1
+            eocoefs[4]  = list_select({eolist,",0.0"},5);   // Index.v2
+            eocoefs[5]  = list_select({eolist,",0.0"},6);   // Index.r2
+            eocoefs[6]  = list_select({eolist,",0.0"},7);   // Index.Transition0.threshold
+            eocoefs[7]  = list_select({eolist,",0.0"},8);   // Index.Transition0.sharpness
+            eocoefs[8]  = list_select({eolist,",0.0"},9);   // Index.Transition1.threshold
+            eocoefs[9]  = list_select({eolist,",0.0"},10);  // Index.Transition1.sharpness
+            eocoefs[10] = list_select({eolist,",0.0"},11);  // Index.Transition2.threshold
+            eocoefs[11] = list_select({eolist,",0.0"},12);  // Index.Transition2.sharpness
+            eocoefs[12] = list_select({eolist,",0.0"},13);  // Index.Reverse.scale
+            eocoefs[13] = list_select({eolist,",0.0"},14);  // Index.Reverse.sensitivity
+            eocoefs[14] = list_select({eolist,",0.0"},15);  // Index.Subthreshold.scale
+            eocoefs[15] = list_select({eolist,",0.0"},16);  // Index.Subthreshold.sensitivity
+            eocoefs[16] = list_select({eolist,",0.0"},17);  // Index.Subthreshold.modifier
+            eocoefs[17] = list_select({eolist,",0.0"},18);  // Index.Saturation.scale
+            eocoefs[18] = list_select({eolist,",0.0"},19);  // Index.Saturation.sensitivity
+            eocoefs[19] = list_select({eolist,",0.0"},20);  // Index.Saturation.modifier
+            eocoefs[20] = list_select({eolist,",0.0"},21);  // Index.Limited.scale
+            eocoefs[21] = list_select({eolist,",0.0"},22);  // Index.Limited.threshold
+            eocoefs[22] = list_select({eolist,",0.0"},23);  // Index.Limited.order
+        end
+
+        if (lmode == "Junction") begin
+            lcoefs[0] = list_select({llist,",0.0"},1);  // Loss.swing
+            lcoefs[1] = list_select({llist,",0.0"},2);  // Loss.slope
+            lcoefs[2] = list_select({llist,",0.0"},3);  // Loss.threshold
+            lcoefs[3] = list_select({llist,",0.0"},4);  // Loss.sharpness
+            lcoefs[4] = list_select({llist,",0.0"},5);  // Loss.base
+            lcoefs[5] = list_select({llist,",0.0"},6);  // Loss.drift
+        end
+
+    end
+
+    // -- Input signals distribution
+    analog begin
+
+        // Short inputs to applied signals
+        for (b=0; b<signals; b=b+1) begin
+
+            for (ucount_genvar=ucount; ucount_genvar<=ucount; ucount_genvar=ucount_genvar+1) begin
+            for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+
+            for (u=0; u<ucount; u=u+1) begin
+            for (s=0; s<segments; s=s+1) begin
+
+
+        `ifdef DEBUG
+                $strobe("Input: %d to %d", b*(ucount_genvar*segments_genvar)+(segments_genvar-s-1)+u, b*(ucount_genvar*segments_genvar+1)+(segments_genvar-s-1)+u);
+        `endif
+                V(Vapp[b*(ucount_genvar*segments_genvar+1)+(segments_genvar-s-1)+u]) <+ V(Ve[b*(ucount_genvar*segments_genvar)+(segments_genvar-s-1)+u]);
+
+            end // for s
+            end // for u
+
+        `ifdef DEBUG
+                $strobe("Tuner: %d to %d", b, (b+1)*(ucount_genvar*segments_genvar+1)-1);
+        `endif
+                V(Vapp[(b+1)*(ucount_genvar*segments_genvar+1)-1]) <+ V(Vt[b]);
+
+            end // for segments_genvar
+            end // for ucount_genvar
+
+        end // for b
+
+        // Zero Rest
+        for (b=signals; b<2*branches; b=b+1) begin
+
+            for (ucount_genvar=ucount; ucount_genvar<=ucount; ucount_genvar=ucount_genvar+1) begin
+            for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+
+            for (u=0; u<ucount; u=u+1) begin
+            for (s=0; s<segments; s=s+1) begin
+
+                V(Vapp[b*(ucount_genvar*segments_genvar+1)+(segments_genvar-s-1)+u]) <+ 0;
+
+            end // for s
+            end // for u
+
+                V(Vapp[(b+1)*(ucount_genvar*segments_genvar+1)-1]) <+ 0;
+
+            end // for segments_genvar
+            end // for ucount_genvar
+
+        end // for b
+
+        // Rewire internally
+        for (b=0; b<2*branches; b=b+1) begin
+
+            for (ucount_genvar=ucount; ucount_genvar<=ucount; ucount_genvar=ucount_genvar+1) begin
+            for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+
+            for (u=0; u<ucount; u=u+1) begin
+            for (s=0; s<segments; s=s+1) begin
+
+                if ( share == "TRUE" ) begin
+            `ifdef DEBUG
+                    $strobe("Part: %d to %d", ((b>>1)+b%2)*(ucount_genvar*segments_genvar)+(segments_genvar-s-1)+u, b*(ucount_genvar*segments_genvar+1)+(segments_genvar-s-1)+u);
+            `endif
+                    V(Vint[b*(ucount_genvar*segments_genvar+1)+(segments_genvar-s-1)+u]) <+ V(Vapp[((b>>1)+b%2)*(ucount_genvar*segments_genvar+1)+(segments_genvar-s-1)+u]);
+                end
+                else begin
+            `ifdef DEBUG
+                    $strobe("Part: %d to %d", b*(ucount_genvar*segments_genvar)+(segments_genvar-s-1)+u, b*(ucount_genvar*segments_genvar+1)+(segments_genvar-s-1)+u);
+            `endif
+                    V(Vint[b*(ucount_genvar*segments_genvar+1)+(segments_genvar-s-1)+u]) <+ V(Vapp[b*(ucount_genvar*segments_genvar+1)+(segments_genvar-s-1)+u]);
+                end
+
+            end // for s
+            end // for u
+
+                if ( share == "TRUE" ) begin
+            `ifdef DEBUG
+                    $strobe("Tuner: %d to %d", (b>>1)+b%2, (b+1)*(ucount_genvar*segments_genvar+1)-1);
+            `endif
+                    V(Vint[(b+1)*(ucount_genvar*segments_genvar+1)-1]) <+ V(Vapp[(((b>>1)+b%2)+1)*(ucount_genvar*segments_genvar+1)-1]);
+                end
+                else begin
+            `ifdef DEBUG
+                    $strobe("Tuner: %d to %d", b, (b+1)*(ucount_genvar*segments_genvar+1)-1);
+            `endif
+                    V(Vint[(b+1)*(ucount_genvar*segments_genvar+1)-1]) <+ V(Vapp[(b+1)*(ucount_genvar*segments_genvar+1)-1]);
+                end
+
+            end // for segments_genvar
+            end // for ucount_genvar
+
+        end // for b
+
+    end // analog
+
+
+    // -- Effective voltage (relaxation effect)
+    analog begin
+
+        for (b=0; b<branches; b=b+1) begin
+
+            // Multi-Unit & -Segment Modulation
+            for (ucount_genvar=ucount; ucount_genvar<=ucount; ucount_genvar=ucount_genvar+1) begin
+            for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+
+            for (u=0; u<ucount; u=u+1) begin
+            for (s=0; s<segments; s=s+1) begin
+
+                Vpn_var = V(Vint[(2*b+1)*(ucount_genvar*segments_genvar+1)+u+(segments_genvar-s-1)], Vint[(2*b)*(ucount_genvar*segments_genvar+1)+u+(segments_genvar-s-1)]);
+
+        `ifdef DEBUG
+                $strobe("Input[%d,%d]: %g", b, u+s, Vpn_var);
+        `endif
+
+                V(Vraw[b*(ucount_genvar*segments_genvar+1)+u+s]) <+ Vpn_var;
+                if (eofreq > 1) begin
+                    I(Vraw[b*(ucount_genvar*segments_genvar+1)+u+s], Veff[b*(ucount_genvar*segments_genvar+1)+u+s]) <+ C_relax * ddt(V(Vraw[b*(ucount_genvar*segments_genvar+1)+u+s],Veff[b*(ucount_genvar*segments_genvar+1)+u+s]));
+                    I(Veff[b*(ucount_genvar*segments_genvar+1)+u+s]) <+ V(Veff[b*(ucount_genvar*segments_genvar+1)+u+s]) / R_relax;
+                end
+                else begin
+                    I(Vraw[b*(ucount_genvar*segments_genvar+1)+u+s], Veff[b*(ucount_genvar*segments_genvar+1)+u+s]) <+ V(Vraw[b*(ucount_genvar*segments_genvar+1)+u+s],Veff[b*(ucount_genvar*segments_genvar+1)+u+s]) / 1e-6;
+                end
+
+        `ifdef DEBUG
+                $strobe("Effective[%d,%d]: %g", b, u+s, V(Veff[b*(ucount_genvar*segments_genvar+1)+u+s]));
+        `endif
+
+            end // for s
+            end // for segments_genvar
+
+            end // for u
+            end // for ucount_genvar
+
+            // TODO: Add tuner
+
+        end // for b
+
+    end // analog
+
+
+    // -- Electro-optical effects
+    analog begin
+
+        for (b=0; b<branches; b=b+1) begin
+
+            for (ucount_genvar=ucount; ucount_genvar<=ucount; ucount_genvar=ucount_genvar+1) begin
+            for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+
+            for (u=0; u<ucount; u=u+1) begin
+            for (s=0; s<segments; s=s+1) begin
+
+                Vpn_eff[u+s] = V(Veff[b*(ucount_genvar*segments_genvar+1)+u+s]);
+
+            end // for s
+            end // for segments_genvar
+
+            end // for u
+            end // for ucount_genvar
+
+            for (wcount_genvar=wcount; wcount_genvar<=wcount; wcount_genvar=wcount_genvar+1) begin
+            for (i=0; i<wcount; i=i+1) begin
+                /*
+                if (wcount>1) begin
+                    //wcurrent = calculateWavelength(wcount, wcenter, fsr, i);
+                    wcurrent = wavelengths[i];
+                    dw = wcurrent-wcenter;
+                    ncurrent = ncenter + nslope*dw;
+                    ecurrent = ecenter + eslope*dw;
+                end
+                else begin
+                    wcurrent = wcenter;
+                    ncurrent = ncenter;
+                    ecurrent = ecenter;
+                end
+                */
+                wcurrent = _ws[i];
+                ncurrent = _ns[i];
+                ecurrent = _es[i];
+
+                neff = ncurrent;
+                for (v=0; v<ucount*segments; v=v+1) begin
+
+                    if (mmode == "Linear") begin
+                        dnEO[v] = Vpn_eff[v]*eocoefs[0];
+                    end else if (mmode == "Exponential") begin
+                        dnEO[v] = eocoefs[0]*(exp(Vpn_eff[v]*eocoefs[1])-1);
+                    end else if (mmode == "Power") begin
+                        dnEO[v] = eocoefs[0]*pow(Vpn_eff[v],eocoefs[1]);
+                    end else if (mmode == "Junction") begin
+
+                        if (Vpn_eff[v] < eocoefs[0]-eocoefs[1]/2) begin
+                            dnEO[v] = diode_ideal(Vpn_eff[v], eocoefs[12], eocoefs[13]);
+                        end else if (Vpn_eff[v] < eocoefs[0]+eocoefs[1]/2) begin
+                            dnEO[v] = diode_ideal(Vpn_eff[v], eocoefs[12], eocoefs[13]) * (1-sigmoid(Vpn_eff[v], eocoefs[6],eocoefs[7]))
+                                    + diode_subideal(Vpn_eff[v], eocoefs[14],eocoefs[15],eocoefs[16]) * sigmoid(Vpn_eff[v], eocoefs[6],eocoefs[7]);
+                        end else if (Vpn_eff[v] < eocoefs[2]-eocoefs[3]/2) begin
+                            dnEO[v] = diode_subideal(Vpn_eff[v], eocoefs[14],eocoefs[15],eocoefs[16]);
+                        end else if (Vpn_eff[v] < eocoefs[2]+eocoefs[3]/2) begin
+                            dnEO[v] = diode_subideal(Vpn_eff[v], eocoefs[14],eocoefs[15],eocoefs[16]) * (1-sigmoid(Vpn_eff[v], eocoefs[8],eocoefs[9]))
+                                    + diode_subideal(Vpn_eff[v], eocoefs[17],eocoefs[18],eocoefs[19]) * sigmoid(Vpn_eff[v], eocoefs[8],eocoefs[9]);
+                        end else if (Vpn_eff[v] < eocoefs[4]-eocoefs[5]/2) begin
+                            dnEO[v] = diode_subideal(Vpn_eff[v], eocoefs[17],eocoefs[18],eocoefs[19]);
+                        end else if (Vpn_eff[v] < eocoefs[4]+eocoefs[5]/2) begin
+                            dnEO[v] = diode_subideal(Vpn_eff[v], eocoefs[17],eocoefs[18],eocoefs[19]) * (1-sigmoid(Vpn_eff[v], eocoefs[10],eocoefs[11]))
+                                    + diode_limited(Vpn_eff[v], eocoefs[20],eocoefs[21],eocoefs[22]) * sigmoid(Vpn_eff[v], eocoefs[10],eocoefs[11]);
+                        end else begin
+                            dnEO[v] = diode_limited(Vpn_eff[v], eocoefs[20],eocoefs[21],eocoefs[22]);
+                        end
+
+                    end
+            `ifdef DEBUG
+                    $strobe("dnEO[%d,%d]: %g,%g", b, v, Vpn_eff[v], dnEO[v]);
+            `endif
+
+                    if (tmode == "None") begin
+                        dnT[v] = 0;
+                    end else if (tmode == "Uniform") begin
+                        dnT[v] = tslope*(tdevice-RT);
+                    end else if (tmode == "Differential") begin
+                        dnT[v] = tslope*(tdevice+b*tstep-RT);
+                    end else if (tmode == "Distribution") begin
+                        //TODO: Define linear distribution
+                        dnT[v] = tslope*(tdevice-RT);
+                    end
+
+                    dn_part[v] = dnEO[v]*active/length + dnT[v];
+                    neff = neff + parts_weight[v]*dn_part[v];
+
+                end
+
+                if (ucount>1) begin
+                    velocity_phase = c0/neff;
+                    velocity_group = c0/(neff-wcurrent*nslope);
+                    delay_phase = length/velocity_phase;
+                    delay_group = length/velocity_group;
+                end
+                else begin
+                    if (dmode == "None") begin
+                        delay_phase = 0;
+                        delay_group = 0;
+                    end else if (dmode == "Manual") begin
+                        delay_phase = dtime;
+                        delay_group = dtime;
+                    end else begin //(dmode == "Physics")
+                        velocity_phase = c0/neff;
+                        velocity_group = c0/(neff-wcurrent*nslope);
+                        delay_phase = length/velocity_phase;
+                        delay_group = length/velocity_group;
+                    end
+                end
+
+                if (pmode == "None") begin
+                    phase_rad = 0;
+                end else if (pmode == "Manual") begin
+                    phase_rad = phase / 180 * pi;
+                end else begin //pmode == "Physics"
+                    phase_rad = ncurrent*length/wcurrent * 2*pi;
+                end
+
+                if (ucount>1) begin
+
+                    phase_eff = absdelay( phase_rad, delay_phase, 1 );
+                    for (u=0; u<ucount; u=u+mstep) begin
+                        phase_eff = phase_eff + ( absdelay(dnEO[u], delay_group*(1.0*(ucount-u-1))/(1.0*(ucount-1)), 1)*(1.0*mstep)*active + dnT[u]*(1.0*mstep)*length )*parts_weight[u]/wcurrent * 2*pi;
+                    end // for u
+
+                end
+                else begin
+
+                    //phase_rad = phase_rad + (dnEO[0]*active/wcurrent + dnT[0]*length/wcurrent) * 2*pi;
+                    for (v=0; v<segments; v=v+1) begin
+                `ifdef DEBUG
+                        $strobe("phE0[%d,%d]: %g", b,v, dnEO[v]*active*parts_weight[v]/wcurrent * 2*pi);
+                        $strobe("phTO[%d,%d]: %g", b,v, dnT[v]*length*parts_weight[v]/wcurrent * 2*pi);
+                `endif
+                        phase_rad = phase_rad + (dnEO[v]*active + dnT[v]*length)*parts_weight[v]/wcurrent * 2*pi;
+                    end
+                    phase_eff = absdelay( phase_rad, delay_phase, 1 );
+            `ifdef DEBUG
+                    $strobe("phase[%d]: %g", b, phase_eff);
+            `endif
+
+                end
+
+
+                loss_eff = 0;
+                if (lmode == "None") begin
+                    // No action
+                end else if (lmode == "Manual") begin
+                    loss_eff = loss_eff + loss;
+                end else if (lmode == "Length") begin
+                    loss_eff = loss_eff + lcoef*length*1e2;
+                end else if (lmode == "Extinction") begin
+                    loss_eff = loss_eff - 20*log(exp( - 2*pi/wcurrent * ecurrent * length ));
+                end else begin //lmode == "Junction"
+
+                    loss_dB = lcoefs[3] / 1e-2 * (length-active);
+
+                    for (v=0; v<ucount*segments; v=v+1) begin
+                        loss_part[v] = (lcoefs[0]*limexp(lcoefs[1]*(Vpn_eff[v]-lcoefs[2])) / (1.0+limexp(-lcoefs[3]*(Vpn_eff[v]-lcoefs[2]))) + lcoefs[4]*(1.0 + lcoefs[5]*Vpn_eff[v])) / 1e-2;
+                    end
+
+                    if (ucount > 1) begin
+
+                        loss_eff = absdelay( loss_dB, delay_group, 1 );
+                        for (u=0; u<ucount; u=u+mstep) begin
+                            loss_eff = loss_eff + ( absdelay(loss_part[u], delay_group*(1.0*(ucount-u-1))/(1.0*(ucount-1)), 1)*(1.0*mstep)*parts_weight[u]*active );
+                        end // for u
+
+                    end else begin
+
+                        for (v=0; v<segments; v=v+1) begin
+                            loss_dB = loss_dB + loss_part[v]*active*parts_weight[v];
+                        end // for v
+                        loss_eff = loss_eff + absdelay( loss_dB, delay_group, 1 );
+                `ifdef DEBUG
+                        $strobe("Loss[%d] @ %.3f = %g", b, Vpn_eff[b], loss_dB);
+                `endif
+
+                    end
+
+                end
+                attenuation = 1-pow(10, -loss_eff/20); // divide by 20 since this is e-field
+
+                Lin_re_var = V(Lin[b*2*wcount_genvar + 2*i]);
+                Lin_im_var = V(Lin[b*2*wcount_genvar + 2*i+1]);
+                Lin_re_eff = absdelay( Lin_re_var, delay_group, 1 );
+                Lin_im_eff = absdelay( Lin_im_var, delay_group, 1 );
+
+                // sin() and cos() take radians as inputs
+                rot_mat_r0_c0 =      cos( phase_eff );
+                rot_mat_r0_c1 = -1 * sin( phase_eff );
+                rot_mat_r1_c0 =      sin( phase_eff );
+                rot_mat_r1_c1 =      cos( phase_eff );
+
+                Lout_re_var = (1-attenuation)*(rot_mat_r0_c0 * Lin_re_eff + rot_mat_r0_c1 * Lin_im_eff);
+                Lout_im_var = (1-attenuation)*(rot_mat_r1_c0 * Lin_re_eff + rot_mat_r1_c1 * Lin_im_eff);
+
+                V(Lout[b*2*wcount_genvar + 2*i])   <+ Lout_re_var;
+                V(Lout[b*2*wcount_genvar + 2*i+1]) <+ Lout_im_var;
+
+            end // for i
+            end // for wcount_genvar
+
+        end // for b
+
+    end // analog
+
+
+endmodule

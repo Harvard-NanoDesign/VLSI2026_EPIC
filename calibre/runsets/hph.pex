@@ -1,0 +1,37 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : hph.pex
+Version          : 0.1.0, Wed Mar 26 2025
+Description      : Parasitic EXtraction (PEX) Configuration
+
+Process          : HPH (Harvard Photonics)
+EDA Tool         : Siemens Calbire
+
+Created by       : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+xrc.rulesFile.value = "$FDK_HOME/rules/hph.rul"
+xrc.hCells.hCellsFile.value = "$FDK_HOME/rules/hph.cells"
+xrc.runDir.value = "calibre/pex"
+xrc.pexExtractionType.rcMode.value = "r"
+xrc.pexNetlist.netlistFormat.value = "CALIBREVIEW"
+xrc.pexNetlist.netgeometry.value = true
+xrc.pexNetlist.clocation.value = true
+xrc.pexNetlist.ground.specified = true
+xrc.pexNetlist.location.value = true
+xrc.pexNetlist.rlayer.value = true
+xrc.pexNetlist.rlength.value = true
+xrc.pexNetlist.rlocation.value = true
+xrc.pexNetlist.rwidth.value = true
+xrc.svdb.cci.value = true
+xrc.svdb.pinloc.value = "NOPINLOC"
+xrc.svdb.pinloc.specified = true
+
+xrc.rve.autoStart.value = true

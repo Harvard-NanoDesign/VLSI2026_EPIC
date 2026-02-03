@@ -1,0 +1,12 @@
+`include "constants.vams"
+`include "disciplines.vams"
+
+
+// ----------------- Math helpers -----------------
+analog function real log10;
+    input x;
+    real x;
+    begin
+        log10 = ln(x)/ln(10.0);
+    end
+endfunction

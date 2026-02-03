@@ -1,0 +1,133 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : mrr_doublecoupled.va
+Version          : 0.1.0, Tue Feb 27 2024
+Description      : Verilog-A model file for mrr_singlecoupled;
+                   Models the operation of a generic
+                   Single-Coupled Micro-Ring Resonator (MRR)
+
+Technology       : HPH (Harvard Photonics)
+Library          : WDM (Wavelength-Domain Multiplexing)
+
+Created by       : Gage Hills, ghills@g.harvard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+module mrr_singlecoupled(Lin, Lthru);
+
+    `include "../utils.va"
+
+
+    // Parameters
+    parameter integer wcount = 1;
+    parameter real    wcenter = 1.55e-6;
+    parameter real    fsr = 100e9;
+    parameter real    ncenter = 2.11;
+    parameter real    nslope = -35000;
+    parameter real    ecenter = -1e-5;
+    parameter real    eslope = 0;
+    //parameter string  pmode = "Physics" from '{ "None", "Manual", "Physics" };
+    parameter string  pmode = "Physics";
+    parameter real    phase = 0;
+    parameter string  lmode = "Length" from '{ "None", "Manual", "Length", "Extinction" };
+    parameter real    loss = 0;
+    parameter real    lcoef = 0.2;
+    parameter string  dmode = "Physics" from '{ "None", "Manual", "Physics" };
+    parameter real    dtime = 1e-12;
+
+    parameter real    length = 100e-6;
+
+    //parameter real    coupling_length = 0.1; // TODO
+    parameter real    tau    = 0.1;
+
+    // TODO: Add heater
+    parameter string  heater = "FALSE" from '{ "TRUE", "FALSE" };
+    parameter real    hres = 1e3;
+    parameter real    hcoef = 5e-4;
+    parameter real    hfreq = 10e3;
+
+
+    // Signals
+    input      [0:(2*wcount-1)] Lin;
+    output     [0:(2*wcount-1)] Lthru;
+
+    electrical [0:(2*wcount-1)] Lin;
+    electrical [0:(2*wcount-1)] Lthru;
+
+    electrical [0:(2*wcount-1)] LringA;
+    electrical [0:(2*wcount-1)] LringB;
+
+    electrical [0:1] Vh1;
+
+
+    // Constants
+    localparam real c0  = `P_C;
+    localparam real pi = `M_PI;
+
+
+    // Variables
+    genvar i;
+
+
+    // Model
+    for ( i = 0; i <= 0; i=i+1 ) begin
+
+        d_coupler #(
+            .wcount(wcount),
+            .wcenter(wcenter),
+            .fsr(fsr),
+            .ncenter(ncenter),
+            .nslope(nslope),
+            .ecenter(ecenter),
+            .eslope(eslope),
+            .pmode(pmode),
+            .phase(phase),
+            .lmode(lmode),
+            .loss(loss),
+            .lcoef(lcoef),
+            .dmode(dmode),
+            .dtime(dtime),
+            .length(0),         // TODO: add length of coupler
+            .tau(tau)
+        ) inst_d_coupler_1 (
+            {Lin, LringB}, {Lthru, LringA}
+        );
+
+        waveguide #(
+            .wcount(wcount),
+            .wcenter(wcenter),
+            .fsr(fsr),
+            .ncenter(ncenter),
+            .nslope(nslope),
+            .ecenter(ecenter),
+            .eslope(eslope),
+            .pmode("Physics"),  // TODO: enable relative phase difference
+            .phase(0),
+            .lmode(lmode),
+            .loss(loss),
+            .lcoef(lcoef),
+            .dmode("None"),
+            .dtime(dtime),
+            .length(length),
+            .heater("FALSE"),   // TODO: add heater suport
+            .hres(hres),
+            .hcoef(hcoef),
+            .hfreq(hfreq)
+        ) inst_waveguide_1 (
+            LringA, LringB, Vh1
+        );
+
+
+    end // for i
+
+
+endmodule

@@ -1,0 +1,579 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : utils.va
+Version          : 0.1.0, Tue Feb 27 2024
+Description      : Utility procedures for HLN library
+
+Technology       : HPH (Harvard Photonics)
+Library          : HPH (Technology Library)
+
+Created by       : Georgios Kyriazidis, gkyriazidis@g.haravard.edu
+Last Modified by : John Davis, johndavis@g.haravard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "shdl_strings.vams"
+
+
+/*
+    Calculates wavelength of index-th channel
+
+    Arguments:  integer wcount;  Number of channels
+                real    wcenter; Wavelength of center channel
+                real    fsr;     Frequency spacing between channels
+                integer index;   Index of channel (starts from 0)
+    Return:     real
+    Note: wcount & index are integers casted as real
+*/
+analog function real calculateWavelength;
+
+    // Signals
+    input wcount, wcenter, fsr;
+    input index;
+
+    integer wcount;
+    real wcenter, fsr;
+    integer index;
+
+
+    // Constants
+    localparam real c0 = `P_C;
+
+
+    //Variables
+    real ireal;
+
+
+    begin
+        ireal = (wcount-1.0)/2.0-index;
+
+        calculateWavelength = wcenter*c0/(c0+wcenter*ireal*fsr);
+    end
+
+endfunction
+
+
+/*
+    Calculates the posibility of a normalized gaussian distribution
+
+    Arguments:  real mean;  Mean value of the distribution
+                real std;   Standard deviation of the distribution
+                real value; Evaluation point
+    Return:     real
+*/
+analog function real gaussian;
+
+    // Signals
+    input mean, std, value;
+
+    real mean, std, value;
+
+
+    // Constants
+    localparam real pi = `M_PI;
+
+
+    begin
+        gaussian = exp(-0.5*pow((value-mean)/std,2))/(std*sqrt(2*pi));
+    end
+
+endfunction
+
+
+/*
+    Calculates the posibility of a unnormalized gaussian distribution
+
+    Arguments:  real mean;  Mean value of the distribution
+                real std;   Standard deviation of the distribution
+                real value; Evaluation point
+    Return:     real
+*/
+analog function real gaussian_unnormalized;
+
+    // Signals
+    input mean, std, value;
+
+    real mean, std, value;
+
+
+    // Constants
+    localparam real pi = `M_PI;
+
+
+    begin
+        gaussian_unnormalized = exp(-0.5*pow((value-mean)/std,2));
+    end
+
+endfunction
+
+
+/*
+    Rounds a number
+
+    Arguments:  real value
+    Return:     real
+*/
+analog function real round;
+
+    // Signals
+    input value;
+
+    real value;
+
+
+    begin
+        round = floor(value+0.5);
+    end
+
+endfunction
+
+
+/*
+    Calculates modulo of a real number
+
+    Arguments:  real val; Input value
+                real per; Wrapping interval
+    Return:     real
+*/
+analog function real fmod;
+
+    // Signals
+    input val, per;
+
+    real val, per;
+
+
+    // Variables
+    real magm, q, r;
+
+
+    begin
+        q = floor(val / per);
+        r = val - per * q;
+
+        if (r < 0.0)
+            r = r + per;
+        else if (r >= per)
+            r = r - per;
+        fmod = r;
+    end
+
+endfunction
+
+
+/*
+    Selects index-th element of a provided comma-sperated list
+
+    Arguments:  string  buffer; String representation of list elements
+                integer index;  Index of selected element (starts from 1)
+    Return:     real
+*/
+analog function real list_select;
+
+    // Signals
+    input buffer, index;
+
+    string buffer;
+    integer index;
+
+    integer s;
+    string rem;
+
+
+    begin
+        rem = { buffer, ",0.0" };
+
+        //$write("-- start:'%s'\n", rem);
+        for (s=0; s<index; s=s+1) begin
+            // TODO: Make it work with spaces
+            //$sscanf(rem, "%r %[^\n]", list_select, rem);
+            //$sscanf(rem, "%r %s", list_select, rem);
+
+            $sscanf(rem, "%r,%s", list_select, rem);
+
+            //$write("%r->'%s'\n", list_select, rem);
+        end
+        //$write("-- end:'%s'\n", rem);
+    end
+
+endfunction
+
+
+/*
+    Counts the number of occurrences of a set of characters in a provided string
+
+    Arguments:  string  buffer; String representation of list elements
+                string  search; String to search for
+    Return:     integer
+*/
+analog function integer num_str_occurrances;
+    input  buffer, search;
+    string buffer, search;
+
+    integer count;
+    integer i;
+
+    begin
+        count = 0;
+        if(buffer.len() >= search.len()) begin
+            // Search for the string in the buffer
+            // Use substr to avoid counting overlapping occurrences
+            // This is a simple implementation, could be optimized further
+            for (i=0; i<=buffer.len()-search.len(); i=i+1) begin
+                    if (buffer.substr(i, i+search.len()-1) == search) begin
+
+            //for (i=0; i<buffer.len(); i=i+1) begin
+            //       if (buffer.substr(i, search.len()) == search) begin
+                        count = count + 1;
+
+                        // Skip the length of the search string to avoid counting overlapping occurrences
+                        i = i + search.len() - 1;
+
+                    end
+            end
+        end
+        num_str_occurrances = count;
+    end
+
+endfunction
+
+
+/*
+    Selects [e1][e2][e3][e4] element of a provided comma(,)-semicolon(:)-vertical_line(|)-slash(/) sperated list
+
+    Arguments:  string  buffer; String representation of list elements
+                integer index;  Index of selected element (starts from 0)
+    Return:     real
+*/
+analog function real list_select_4d;
+
+    // Signals
+    input buffer, e1, e2, e3, e4;
+
+    string buffer;
+    integer e1;
+    integer e2;
+    integer e3;
+    integer e4;
+
+    integer i1, i2, i3, i4, first_delimiter;
+    string remaining;
+    string current_depth;
+    string current_row;
+
+    begin
+        list_select_4d = 0.0; // Default value in case of an error
+        remaining = buffer;
+        for (i1=0; i1<e1; i1=i1+1) begin
+            first_delimiter = shdl_strcspn(remaining, "/");
+            remaining = remaining.substr(first_delimiter+1, remaining.len()-1);
+        end
+        for (i2=0; i2<e2; i2=i2+1) begin
+            first_delimiter = shdl_strcspn(remaining, "|");
+            remaining = remaining.substr(first_delimiter+1, remaining.len()-1);
+        end
+        for (i3=0; i3<e3; i3=i3+1) begin
+            first_delimiter = shdl_strcspn(remaining, ";");
+            remaining = remaining.substr(first_delimiter+1, remaining.len()-1);
+        end
+        for (i4=0; i4<e4; i4=i4+1) begin
+            first_delimiter = shdl_strcspn(remaining, ",");
+            remaining = remaining.substr(first_delimiter+1, remaining.len()-1);
+        end
+
+        if (remaining.len() == 0) begin
+            remaining = "0.0"; // If the string is empty, return 0.0
+        end else if (remaining.substr(remaining.len()-1, 1) != ",") begin
+            remaining = { remaining, ",0.0" }; // Append ",0.0" if the last character is not a comma
+        end
+
+        $sscanf(remaining, "%r%s", list_select_4d, remaining);
+    end
+
+endfunction
+
+
+/*
+    Gets the dimension of a 4d list at index [e1][e2][e3] of a provided comma(,)-semicolon(:)-vertical_line(|)-slash(/) sperated list
+
+    This works for jagged lists too.
+
+    If e1, e2, or e3 is negative, it will return the length of that dimension. Otherwise just the last dim.
+
+    Returns a negative if the selected index does not exist
+
+    For a non-jagged 4d list with dimensions [2][3][4][5]:
+    list_dim(list, 0, 0, 3) will return 5 <-- the 4th dimension is selected bc none are negative
+    list_dim(list, 1, 1, -1) will return 4 <-- the 3rd dimension is negative
+    list_dim(list, 1, -1, -1) will return 3 <- 2nd dimension is negative
+    list_dim(list, -1, 0, 0) will return 2 <-- the first dimension is negative
+    list_dim(list, 2, 1, -1) will return -1 because index 2 does not exist in the first dimension 
+    list_dim(list, 2, 1, 5) will return -1 because index 5 does not exist in the 3rd dimension 
+
+    Arguments:  string  buffer; String representation of list elements
+                integer index;  Index of selected element (starts from 0)
+    Return:     integer
+*/
+analog function real list_dim_4d;
+
+    // Signals
+    input buffer, e1, e2, e3;
+
+    string buffer;
+    integer e1;
+    integer e2;
+    integer e3;
+
+    integer i1, i2, i3, first_delimiter;
+    string remaining;
+    string current_depth;
+    string current_row;
+
+    integer dimcount;
+
+    integer flag; //To indicate if we're done
+
+    begin
+
+        flag = 0;
+        remaining = buffer;
+
+        dimcount = 0;
+        if(flag == 0) begin
+            if(e1 < 0) begin
+
+                dimcount = 0;
+
+                dimcount = num_str_occurrances(remaining, "/");
+
+                if(remaining.len() == 0) begin
+                    dimcount = 0;
+                end else begin
+                    dimcount = dimcount + 1;
+                end
+
+                flag = 1;
+
+            end
+        end
+        if(flag == 0) begin
+            
+            for (i1=0; i1<e1; i1=i1+1) begin
+                first_delimiter = shdl_strcspn(remaining, "/");
+                remaining = remaining.substr(first_delimiter+1, remaining.len()-1);
+            end
+
+            if(e2 < 0) begin
+
+                dimcount = 0;
+
+                dimcount = num_str_occurrances(remaining, "|");
+
+                if(remaining.len() == 0) begin
+                    dimcount = 0;
+                end else begin
+                    dimcount = dimcount + 1;
+                end
+
+                flag = 1;
+
+            end
+        end
+        if(flag == 0) begin
+            for (i2=0; i2<e2; i2=i2+1) begin
+                first_delimiter = shdl_strcspn(remaining, "|");
+                remaining = remaining.substr(first_delimiter+1, remaining.len()-1);
+            end
+
+            if(e3 < 0) begin
+
+                dimcount = 0;
+
+                dimcount = num_str_occurrances(remaining, ";");
+
+                if(remaining.len() == 0) begin
+                    dimcount = 0;
+                end else begin
+                    dimcount =  dimcount + 1;
+                end
+
+                flag = 1;
+
+            end
+        end
+        
+        if(flag == 0) begin
+            for (i3=0; i3<e3; i3=i3+1) begin
+                first_delimiter = shdl_strcspn(remaining, ";");
+                remaining = remaining.substr(first_delimiter+1, remaining.len()-1);
+            end
+
+            //None of the dimensions are negative, so we return the last dimension length
+
+            dimcount = 0;
+            dimcount = num_str_occurrances(remaining, ",");
+
+            if(remaining.len() == 0) begin
+                dimcount =  0;
+            end else begin
+                dimcount =  dimcount + 1;
+            end
+            
+            //$display("Remaining: '%s'", remaining);
+            //$display("Dimension Count: %d", dimcount);
+
+            flag = 1;
+        end 
+ 
+        list_dim_4d = dimcount;
+
+    end
+
+endfunction
+
+
+/*
+    Calculates weight of index-th binary-weighted segment
+
+    Arguments:  integer bits;     Number of control bits
+                integer segments; Number of segments
+                integer index;    Index of segment (starts from 1)
+    Return:     real
+*/
+analog function real binary_segments;
+
+    // Signals
+    input bits, segments, index;
+
+    integer bits, segments, index;
+
+
+    // Variables
+    real factor;
+
+
+    begin
+        factor = 1.0/(1.0-1.0/(2**bits));
+        if (bits == segments)
+            binary_segments = factor/(2**index);
+        else begin
+            
+        end
+    end
+
+endfunction
+
+
+/*
+    Calculates weight of index-th inverse-sine segment
+
+    Arguments:  integer bits;     Number of control bits
+                integer segments; Number of segments
+                integer index;    Index of segment (starts from 1)
+    Return:     real
+*/
+analog function real inverse_segments;
+
+    // Signals
+    input bits, segments, index;
+
+    integer bits, segments, index;
+
+
+    // Constants
+    localparam real pi = `M_PI;
+
+
+    // Variables
+    integer N = 2**bits-1;
+
+
+    begin
+
+        if (N == segments)
+            inverse_segments = (acos(sqrt((index-1.0)/(1.0*N)))-acos(sqrt((1.0*index)/(1.0*N)))) / (pi/2);
+        else begin
+            
+        end
+
+    end
+
+endfunction
+
+
+/*
+    Calculates weight of index-th segment
+
+    Arguments:  integer segments; Number of segments
+                string  smode;    Mode of segmentation. Supports {"Uniform","Binary-Weighted","Custom"}
+                integer bits;     Number of control bits
+                string  slist;    String representation of list of segments
+                integer index;    Index of segment (starts from 1)
+    Return:     real
+*/
+analog function real segmentation;
+
+    // Signals
+    input segments, smode, bits, slist, index;
+
+    integer segments, bits, index;
+    string smode, slist;
+
+
+    begin
+        if (smode == "Uniform") begin
+            segmentation = 1.0/segments;
+        end else if (smode == "Binary-Weighted") begin
+            segmentation = binary_segments(bits,segments,index);
+        end else if (smode == "Inverse-Sine") begin
+            segmentation = inverse_segments(bits,segments,index);
+        end else if (smode == "Custom") begin
+            segmentation = list_select({ slist, ",0.0" }, index);
+        end else begin // should never reach here
+            segmentation = 0;
+        end
+    end
+
+endfunction
+
+
+// ----------------- Diode primitives -----------------
+analog function real diode_ideal;
+    input x, scale, sensitivity;
+    real x, scale, sensitivity;
+    begin
+        diode_ideal = scale*(exp(sensitivity*x) - 1.0);
+    end
+endfunction
+
+
+analog function real diode_subideal;
+    input x, scale, sensitivity, modifier;
+    real x, scale, sensitivity, modifier;
+    begin
+        diode_subideal = scale*(exp(sensitivity*pow(x,modifier)) - 1.0);
+    end
+endfunction
+
+
+analog function real diode_limited;
+    input x, scale, threshold, order;
+    real x, scale, threshold, order;
+    begin
+        diode_limited = scale*pow(x+threshold, order);
+    end
+endfunction
+
+analog function real sigmoid;
+    input x, threshold, sharpness;
+    real x, threshold, sharpness;
+    begin
+        sigmoid = 1.0/(1.0+exp(-sharpness*(x-threshold)));
+    end
+endfunction

@@ -1,0 +1,679 @@
+/* ********************************************************************************
+Organization     : Nano-Design Group, Harvard University
+Address          : 150 Western Avenue, Allston, MA 02140, USA
+
+File             : electrodes.va
+Version          : 0.1.0, Mon Apr 28 2025
+Description      : Verilog-A model file for hln.electrodes;
+                   Models the operation of generic
+                   multi-branch capacitive electrodes
+
+Technology       : HPH (Harvard Photonics)
+Library          : HLN (Harvard Lithium Niobate)
+
+Created by       : Georgios Kyriazidis, gkyriazidis@g.harvard.edu
+Last Modified by : Georgios Kyriazidis, gkyriazidis@g.harvard.edu
+
+Changelog
+    - v0.1.0: Initial release
+******************************************************************************* */
+
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+//`define DEBUG
+//`define STATIC
+
+module hln_electrodes(Vin, Vsub, Vout);
+
+    `include "../utils.va"
+
+
+    // Parameters
+    parameter string  enable = "TRUE" from '{ "TRUE", "FALSE" };
+
+    parameter integer branches = 2;
+    parameter real    gww = 100e-6;
+
+    parameter integer signals = 4; // TODO: Automate from 'share' and 'connE'
+    parameter real    active = 1e-3;
+    parameter real    gee = 3e-6;
+    parameter real    we = 10e-6;
+    //TOOD: gls, glc, gwc;
+
+    parameter string  share = "FALSE" from '{ "TRUE", "FALSE" };
+    parameter string  connE = "FALSE" from '{ "TRUE", "FALSE" };
+    parameter string  escE = "FALSE" from '{ "TRUE", "FALSE" };
+    parameter real    wesc = 100e-6;
+    parameter real    gce = 10e-6;
+
+    parameter integer segments = 1;
+    parameter string  smode = "Uniform" from '{ "Uniform", "Binary-Weighted", "Inverse-Sine", "Custom" };
+    parameter integer bits = 1;
+    parameter string  slist = "0.5,0.5";
+
+    parameter string  emode = "Lumped" from '{ "None", "Lumped", "Traveling" };
+    parameter real    ersub = 1k;
+    parameter real    erslab = 0.1;   // per m/m
+    parameter real    echor = 4e-15;  // per m
+    parameter real    ecver = 20e-6;  // per m2
+
+    parameter string  umode = "Circuit" from '{ "None", "Circuit", "Transfer" };
+    parameter integer ucount = 100;   // TODO: Automate from 'emode'
+
+    parameter string uref = "Embedded" from '{ "Ideal", "Embedded" };
+    parameter real ures = 0.0;
+    parameter real uind = 5.0e-8/ucount;
+    parameter real ucap = 2.0e-11/ucount;
+    parameter real ucnd = 0.0;
+    parameter real udmp = 1e2;
+
+    parameter real limped = 50;       // Ohm
+    parameter real lalpha = 100;      // Np/m
+    parameter real ldelay = 100e-12;  // sec
+
+
+    // Signal
+    inout      [(segments*signals-1):0] Vin;
+    inout      Vsub;
+    inout      [(ucount*segments*(2*branches)-1):0] Vout;
+
+    electrical [(segments*signals-1):0] Vin;
+    electrical Vsub;
+    electrical [(ucount*segments*(2*branches)-1):0] Vout;
+
+    electrical [(ucount*segments*(2*branches)-0):0] Vint;
+    electrical [(ucount*segments*(2*branches)-1):0] Veff;
+    electrical [(ucount*(2*branches)-1):0] Vmid;
+    electrical [(segments*(2*branches)-1):0] Vref;
+
+
+    // Variables
+    genvar b; // for branches
+    genvar s; // for segments
+    genvar u; // for units
+    integer k;
+
+    real segment_weights [0:segments-1];
+    real weight_tmp;
+    real width_tmp;
+    real ures_tmp, uind_tmp, ucap_tmp, ucnd_tmp, udmp_tmp;
+
+    genvar segments_genvar;
+    genvar ucount_genvar;
+
+
+    // Model
+    analog initial begin
+        for (k=0; k<segments; k=k+1) begin
+
+            segment_weights[k] = segmentation(segments, smode, bits, slist, k+1);
+
+        end
+    end
+
+    analog begin
+
+        if (enable == "TRUE") begin
+
+            if (emode == "Lumped") begin
+
+                // Substrate
+                for (b=0; b<(signals>2*branches?branches:signals); b=b+1) begin
+
+                    for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+                    for (s=0; s<segments; s=s+1) begin
+
+                        I(Vref[b*segments_genvar+(segments_genvar-s-1)],Vsub) <+ V(Vref[b*segments_genvar+(segments_genvar-s-1)],Vsub)/ersub;
+
+                    end // for s
+                    end // for segments_genvar
+
+                end // for b
+
+
+                // Inputs
+                if (connE == "TRUE") begin
+                    if (escE == "TRUE") begin
+
+                        // -- Form escape signals
+                        for (b=0; b<(signals>2*branches?branches:signals); b=b+1) begin
+
+                            for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+                            for (s=0; s<segments; s=s+1) begin
+
+                        `ifdef DEBUG
+                                $strobe("Input %d to %d: %g, %g", b*segments_genvar+(segments_genvar-s-1), b*segments_genvar+(segments_genvar-s-1), erslab*we/2/wesc, ecver*we/2*wesc);
+                        `endif
+
+                                //Note: we/2 is approximation
+                                I(Vin[b*segments_genvar+(segments_genvar-s-1)],Vint[b*segments_genvar+(segments_genvar-s-1)]) <+ V(Vin[b*segments_genvar+(segments_genvar-s-1)],Vint[b*segments_genvar+(segments_genvar-s-1)]) / (erslab*we/2/wesc);
+                                I(Vint[b*segments_genvar+(segments_genvar-s-1)],Vref[b*segments_genvar+(segments_genvar-s-1)]) <+ (ecver*we/2*wesc) * ddt(V(Vint[b*segments_genvar+(segments_genvar-s-1)],Vref[b*segments_genvar+(segments_genvar-s-1)]));
+
+                            end // for s
+                            end // for segments_genvar
+
+                        end // for b
+
+                    end
+                    else begin
+
+                        // -- Short input to internal node
+                        for (b=0; b<(signals>2*branches?branches:signals); b=b+1) begin
+
+                            for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+                            for (s=0; s<segments; s=s+1) begin
+
+                        `ifdef DEBUG
+                                $strobe("Input %d to %d", b*segments_genvar+(segments_genvar-s-1), b*segments_genvar+(segments_genvar-s-1));
+                        `endif
+
+                                I(Vin[b*segments_genvar+(segments_genvar-s-1)],Vint[b*segments_genvar+(segments_genvar-s-1)]) <+ V(Vin[b*segments_genvar+(segments_genvar-s-1)],Vint[b*segments_genvar+(segments_genvar-s-1)]) / 1e-6;
+
+                            end // for s
+                            end // for segments_genvar
+
+                        end // for b
+
+                    end
+
+                    // -- Connect electrodes vertically
+                    for (b=0; b<branches-1; b=b+1) begin
+
+                        for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+                        for (s=0; s<segments; s=s+1) begin
+
+                    `ifdef DEBUG
+                            $strobe("Connect %d to %d through %d: %g, %g, %g", b*segments_genvar+(segments_genvar-s-1), (b+2)*segments_genvar+(segments_genvar-s-1), (b+1)*segments_genvar+(segments_genvar-s-1), erslab*(2*gww)/wesc, ecver*(2*gww)*wesc, echor*gee/gce*gww);
+                    `endif
+
+                            //Note: 2*gww & echor*gee/gce is approximation
+                            I(Vint[b*segments_genvar+(segments_genvar-s-1)],Vint[(b+2)*segments_genvar+(segments_genvar-s-1)]) <+ V(Vint[b*segments_genvar+(segments_genvar-s-1)],Vint[(b+2)*segments_genvar+(segments_genvar-s-1)]) / (erslab*(2*gww)/wesc);
+                            I(Vint[b*segments_genvar+(segments_genvar-s-1)],Vint[(b+1)*segments_genvar+(segments_genvar-s-1)]) <+ (echor*gee/gce*gww) * ddt(V(Vint[b*segments_genvar+(segments_genvar-s-1)],Vint[(b+1)*segments_genvar+(segments_genvar-s-1)]));
+                            I(Vint[(b+2)*segments_genvar+(segments_genvar-s-1)],Vref[(b+2)*segments_genvar+(segments_genvar-s-1)]) <+ (ecver*(2*gww)*wesc) * ddt(V(Vint[(b+2)*segments_genvar+(segments_genvar-s-1)],Vref[(b+2)*segments_genvar+(segments_genvar-s-1)]));
+
+                        end // for s
+                        end // for segments_genvar
+
+                    end // for b
+
+
+                    // -- Zero Rest
+                    for (b=branches+1; b<2*branches; b=b+1) begin
+
+                        for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+                        for (s=0; s<segments; s=s+1) begin
+
+                            V(Vint[b*segments_genvar+(segments_genvar-s-1)]) <+ 0;
+                            V(Veff[b*segments_genvar+(segments_genvar-s-1)]) <+ 0;
+
+                        end // for s
+                        end // for segments_genvar
+
+                    end // for b
+
+                end
+                else begin //(connE == "FALSE")
+
+                    // -- Short input to internal node
+                    for (b=0; b<(signals>2*branches?branches:signals); b=b+1) begin
+
+                        for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+                        for (s=0; s<segments; s=s+1) begin
+
+                    `ifdef DEBUG
+                            $strobe("Input %d to %d", b*segments_genvar+(segments_genvar-s-1), b*segments_genvar+(segments_genvar-s-1));
+                    `endif
+
+                            I(Vin[b*segments_genvar+(segments_genvar-s-1)],Vint[b*segments_genvar+(segments_genvar-s-1)]) <+ V(Vin[b*segments_genvar+(segments_genvar-s-1)],Vint[b*segments_genvar+(segments_genvar-s-1)]) / 1e-6;
+
+                        end // for s
+                        end // for segments_genvar
+
+                    end // for b
+
+
+                    // -- Zero Rest
+                    for (b=signals; b<2*branches; b=b+1) begin
+
+                        for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+                        for (s=0; s<segments; s=s+1) begin
+
+                            V(Vint[b*segments_genvar+(segments_genvar-s-1)]) <+ 0;
+                            V(Veff[b*segments_genvar+(segments_genvar-s-1)]) <+ 0;
+
+                        end // for s
+                        end // for segments_genvar
+
+                    end // for b
+
+                end
+
+                for (b=0; b<2*branches; b=b+1) begin
+
+                    for (ucount_genvar=ucount; ucount_genvar<=ucount; ucount_genvar=ucount_genvar+1) begin
+                    for (u=0; u<ucount; u=u+1) begin
+
+                        V(Vmid[b*ucount_genvar+u]) <+ 0;
+
+                    end // for u
+                    end // for ucount_genvar
+
+                end // for b
+
+
+                // -- Slab Model
+                for (b=0; b<2*branches; b=b+1) begin
+                    
+                    for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+                    for (s=0; s<segments; s=s+1) begin
+
+                        weight_tmp = segment_weights[s];
+
+                        if ( (share == "TRUE") && (b<=branches) ) begin
+                            width_tmp = ( (b==0) || (b==branches) ? we : gww-gee );
+
+                    `ifdef DEBUG
+                            $strobe("Segment %d: %g, %g", b*segments_genvar+(segments_genvar-s-1), erslab*active/width_tmp*weight_tmp, ecver*active*width_tmp*weight_tmp);
+                    `endif
+
+                            I(Vint[b*segments_genvar+(segments_genvar-s-1)],Veff[b*segments_genvar+(segments_genvar-s-1)]) <+ V(Vint[b*segments_genvar+(segments_genvar-s-1)],Veff[b*segments_genvar+(segments_genvar-s-1)]) / (erslab*active/width_tmp*weight_tmp) ;
+                            I(Veff[b*segments_genvar+(segments_genvar-s-1)],Vref[b*segments_genvar+(segments_genvar-s-1)]) <+ (ecver*active*width_tmp*weight_tmp) * ddt(V(Veff[b*segments_genvar+(segments_genvar-s-1)],Vref[b*segments_genvar+(segments_genvar-s-1)])) ;
+                        end
+                        else if (share == "FALSE") begin
+                            width_tmp = we;
+
+                    `ifdef DEBUG
+                            $strobe("Segment %d: %g, %g", b*segments_genvar+(segments_genvar-s-1), erslab*active/width_tmp*weight_tmp, ecver*active*width_tmp*weight_tmp);
+                    `endif
+
+                            I(Vint[b*segments_genvar+(segments_genvar-s-1)],Veff[b*segments_genvar+(segments_genvar-s-1)]) <+ V(Vint[b*segments_genvar+(segments_genvar-s-1)],Veff[b*segments_genvar+(segments_genvar-s-1)]) / (erslab*active/width_tmp*weight_tmp) ;
+                            I(Veff[b*segments_genvar+(segments_genvar-s-1)],Vref[b*segments_genvar+(segments_genvar-s-1)]) <+ (ecver*active*width_tmp*weight_tmp) * ddt(V(Veff[b*segments_genvar+(segments_genvar-s-1)],Vref[b*segments_genvar+(segments_genvar-s-1)])) ;
+                        end
+
+                    end // for s
+                    end // for segments_genvar
+
+                end // for b
+
+
+                // -- Neighbouring electrodes
+                for (b=0; b<2*branches-1; b=b+1) begin
+
+                    for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+                    for (s=0; s<segments; s=s+1) begin
+
+                        if ( ((share == "TRUE") && (b<branches)) || ((share == "FALSE") && (b%2 == 0)) ) begin
+
+                    `ifdef DEBUG
+                            $strobe("Cross %d to %d: %g", b*segments_genvar+(segments_genvar-s-1), (b+1)*segments_genvar+(segments_genvar-s-1), (echor*active*weight_tmp));
+                    `endif
+
+                            weight_tmp = segment_weights[s];
+
+                            I(Veff[(b+1)*segments_genvar+(segments_genvar-s-1)],Veff[b*segments_genvar+(segments_genvar-s-1)]) <+ (echor*active*weight_tmp) * ddt(V(Veff[(b+1)*segments_genvar+(segments_genvar-s-1)],Veff[b*segments_genvar+(segments_genvar-s-1)])) ;
+                        end
+
+                    end // for s
+                    end // for segments_genvarq
+
+                end // for b
+
+
+                // -- Short output
+                for (b=0; b<2*branches; b=b+1) begin
+
+                    for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+                    for (s=0; s<segments; s=s+1) begin
+
+                        if (share == "TRUE") begin
+
+                            //if (connE == "TRUE") begin
+                            //    $strobe("Output %d to %d", (b%2)*segments_genvar+(segments_genvar-s-1), b*segments_genvar+(segments_genvar-s-1));
+                            //    V(Vout[b*segments_genvar+(segments_genvar-s-1)],Vsub) <+ V(Veff[(b%2)*segments_genvar+(segments_genvar-s-1)]);
+                            //end
+                            //else begin
+                            //    $strobe("Output %d to %d", ((b>>1)+(b%2))*segments_genvar+(segments_genvar-s-1), b*segments_genvar+(segments_genvar-s-1));
+                            //    V(Vout[b*segments_genvar+(segments_genvar-s-1)],Vsub) <+ V(Veff[((b>>1)+(b%2))*segments_genvar+(segments_genvar-s-1)]);
+                            //end
+                    `ifdef DEBUG
+                            $strobe("Output %d to %d: %g", ((b>>1)+(b%2))*segments_genvar+(segments_genvar-s-1), b*segments_genvar+(segments_genvar-s-1), V(Vout[b*segments_genvar+(segments_genvar-s-1)]));
+                    `endif
+                            V(Vout[b*segments_genvar+(segments_genvar-s-1)],Vsub) <+ V(Veff[((b>>1)+(b%2))*segments_genvar+(segments_genvar-s-1)]);
+
+                        end
+                        else begin //(share == "FALSE")
+
+                    `ifdef DEBUG
+                            $strobe("Output %d to %d: %g", b*segments_genvar+(segments_genvar-s-1), b*segments_genvar+(segments_genvar-s-1), V(Vout[b*segments_genvar+(segments_genvar-s-1)]));
+                    `endif
+                            V(Vout[b*segments_genvar+(segments_genvar-s-1)],Vsub) <+ V(Veff[b*segments_genvar+(segments_genvar-s-1)]);
+
+                        end
+
+                    end // for s
+                    end // for segments_genvar
+
+                end // for b
+
+            end
+            else if (emode == "Traveling") begin
+
+                // -- Short input to internal node
+                if (umode == "Transfer") begin
+
+                    for (ucount_genvar=ucount; ucount_genvar<=ucount; ucount_genvar=ucount_genvar+1) begin
+                    for (b=0; b<signals; b=b+1) begin
+
+                `ifdef DEBUG
+                        $strobe("Input %d to %d", b, ((b>>1)+(b%2))*ucount_genvar-(b%2));
+                `endif
+
+                        if ( b%2 == 0) begin
+                            V(Vint[((b>>1)+(b%2))*ucount_genvar-(b%2)]) <+ V(Vin[b],Vsub);
+                            I(Vin[b]) <+ V(Vin[b],Vsub)/limped;
+                        end
+                        else begin
+                            V(Vin[b],Vsub) <+ V(Vint[((b>>1)+(b%2))*ucount_genvar-(b%2)]);
+                            I(Vin[b]) <+ -V(Vin[b],Vsub)/limped;
+                        end
+
+                    end // for b 
+                    end // for ucount_genvar
+
+                end
+                else begin
+
+                    for (ucount_genvar=ucount; ucount_genvar<=ucount; ucount_genvar=ucount_genvar+1) begin
+                    for (b=0; b<signals; b=b+1) begin
+
+                        I(Vin[b],Vint[((b>>1)+(b%2))*ucount_genvar-(b%2)]) <+ V(Vin[b],Vint[((b>>1)+(b%2))*ucount_genvar-(b%2)]) / 1e-6;
+
+                    end // for b
+                    end // for ucount_genvar
+
+                end
+
+
+                // -- Define transmission line
+                // Note: Assume segments = 1
+                // Note: Ensure that loops have at least 1 iteration (seg. fault otherwise)
+                if (umode == "None") begin
+
+                    for (b=0; b<signals/2; b=b+1) begin
+                        for (ucount_genvar=ucount; ucount_genvar<=ucount; ucount_genvar=ucount_genvar+1) begin
+                        for (u=0; u<(ucount>1?ucount-1:1); u=u+1) begin
+
+                    `ifdef DEBUG
+                            $strobe("Short %d to %d", b*ucount_genvar+u, b*ucount_genvar+u+1);
+                    `endif
+
+                            V(Vint[b*ucount_genvar+u], Vint[b*ucount_genvar+u+1]) <+ 1e-6 * I(Vint[b*ucount_genvar+u], Vint[b*ucount_genvar+u+1]);
+
+                        end // for u
+                        end // for ucount_genvar
+                    end // for b
+
+                end
+                else if (umode == "Circuit") begin
+
+            `ifdef STATIC
+                    if (analysis("static")) begin
+
+                        for (b=0; b<signals/2; b=b+1) begin
+
+                            for (ucount_genvar=ucount; ucount_genvar<=ucount; ucount_genvar=ucount_genvar+1) begin
+                            for (u=0; u<(ucount>1?ucount-1:1); u=u+1) begin
+
+                        `ifdef DEBUG
+                                $strobe("Static %d to %d through %d", b*ucount_genvar+u, b*ucount_genvar+u+1, b*ucount_genvar+u);
+                        `endif
+
+                                I(Vint[b*ucount_genvar+u], Vmid[b*ucount_genvar+u]) <+ V(Vint[b*ucount_genvar+u], Vmid[b*ucount_genvar+u]) / 1e-6;
+                                I(Vmid[b*ucount_genvar+u], Vint[b*ucount_genvar+u+1]) <+ V(Vmid[b*ucount_genvar+u], Vint[b*ucount_genvar+u+1]) / 1e-6;
+
+                            end // for u
+                            end // for ucount_genvar
+
+                        end // for b
+
+                    end
+                    else begin
+            `endif
+
+                        for (b=0; b<signals/2; b=b+1) begin
+
+                            for (ucount_genvar=ucount; ucount_genvar<=ucount; ucount_genvar=ucount_genvar+1) begin
+                            for (u=0; u<(ucount>1?ucount-1:1); u=u+1) begin
+
+                        `ifdef DEBUG
+                                $strobe("Series %d to %d through %d", b*ucount_genvar+u, b*ucount_genvar+u+1, b*ucount_genvar+u);
+                        `endif
+
+                                //Note: idt needs initial_condition = 0
+                                if ( (u == 0) || (u == ucount-1) ) begin
+                                    ures_tmp = ures/2;
+                                    uind_tmp = uind/2;
+                                    udmp_tmp = udmp/2;
+                                end
+                                else begin
+                                    ures_tmp = ures;
+                                    uind_tmp = uind;
+                                    udmp_tmp = udmp;
+                                end
+                                I(Vint[b*ucount_genvar+u], Vmid[b*ucount_genvar+u])   <+ V(Vint[b*ucount_genvar+u], Vmid[b*ucount_genvar+u]) / ures_tmp;
+                                I(Vmid[b*ucount_genvar+u], Vint[b*ucount_genvar+u+1]) <+ idt(V(Vmid[b*ucount_genvar+u], Vint[b*ucount_genvar+u+1]) / uind_tmp, 0) + V(Vmid[b*ucount_genvar+u], Vint[b*ucount_genvar+u+1]) / udmp_tmp;
+
+                            end // for u
+                            end // for ucount_genvar
+
+                        end // for b
+
+
+                        if (uref == "Embedded") begin
+
+                            for (b=0; b<signals/2-1; b=b+1) begin
+
+                                if ( (share == "TRUE") || ((share == "FALSE") && (b%2 == 0)) ) begin
+
+                                    for (ucount_genvar=ucount; ucount_genvar<=ucount; ucount_genvar=ucount_genvar+1) begin
+                                    for (u=1; u<(ucount>1?ucount-1:2); u=u+1) begin
+
+                                `ifdef DEBUG
+                                        $strobe("Cross %d to %d", b*ucount_genvar+u, (b+1)*ucount_genvar+u);
+                                `endif
+
+                                        ucap_tmp = ucap;
+                                        ucnd_tmp = ucnd;
+                                        I(Vint[b*ucount_genvar+u],Vint[(b+1)*ucount_genvar+u]) <+ ddt(ucap_tmp * V(Vint[b*ucount_genvar+u],Vint[(b+1)*ucount_genvar+u])) + ucnd_tmp * V(Vint[b*ucount_genvar+u],Vint[(b+1)*ucount_genvar+u]);
+
+                                    end // for u
+                                    end // for ucount_genvar
+
+                                end
+
+                            end // for b
+
+                        end
+                        else begin //(uref == "Ideal")
+
+                            for (b=0; b<signals/2; b=b+1) begin
+
+                                for (ucount_genvar=ucount; ucount_genvar<=ucount; ucount_genvar=ucount_genvar+1) begin
+                                for (u=1; u<(ucount>1?ucount-1:2); u=u+1) begin
+
+                            `ifdef DEBUG
+                                    $strobe("Point %d", b*ucount_genvar+u);
+                            `endif
+
+                                    ucap_tmp = ucap;
+                                    ucnd_tmp = ucnd;
+                                    I(Vint[b*ucount_genvar+u]) <+ ddt(ucap_tmp * V(Vint[b*ucount_genvar+u])) + ucnd_tmp * V(Vint[b*ucount_genvar+u]);
+
+                                end // for u
+                                end // for ucount_genvar
+
+                            end // for b
+
+                        end
+
+            `ifdef STATIC
+                    end
+            `endif
+
+                end
+                else if (umode == "Transfer") begin
+
+                    for (b=0; b<signals/2; b=b+1) begin
+                        for (ucount_genvar=ucount; ucount_genvar<=ucount; ucount_genvar=ucount_genvar+1) begin
+                        for (u=0; u<(ucount>1?ucount-1:1); u=u+1) begin
+
+                    `ifdef DEBUG
+                            $strobe("Propagate %d to %d by %g after %g", b*ucount_genvar+u, b*ucount_genvar+u+1, exp(-lalpha*active/ucount), ldelay/ucount);
+                    `endif
+
+                            V(Vint[b*ucount_genvar+u+1]) <+ absdelay(exp(-lalpha*active/ucount)*V(Vint[b*ucount_genvar+u]), ldelay/ucount, 1);
+
+                        end // for u
+                        end // for ucount_genvar
+                    end // for b
+
+                end
+
+
+                // -- Calculate effective voltage
+                for (b=0; b<signals/2; b=b+1) begin
+
+                    for (ucount_genvar=ucount; ucount_genvar<=ucount; ucount_genvar=ucount_genvar+1) begin
+                    for (u=0; u<ucount; u=u+1) begin
+
+                        V(Veff[b*ucount_genvar+u]) <+ V(Vint[b*ucount_genvar+u]);
+
+                    end // for u
+                    end // for ucount_genvar
+
+                end // for b
+
+
+                // -- Short to output
+                for (b=0; b<2*branches; b=b+1) begin
+
+                    for (ucount_genvar=ucount; ucount_genvar<=ucount; ucount_genvar=ucount_genvar+1) begin
+                    for (u=0; u<ucount; u=u+1) begin
+
+                        if (share == "TRUE") begin
+                    `ifdef DEBUG
+                            $strobe("Output %d to %d: %g", ((b>>1)+(b%2))*ucount_genvar+u, b*ucount_genvar+u, V(Vout[b*ucount_genvar+u]));
+                    `endif
+                            V(Vout[b*ucount_genvar+u],Vsub) <+ V(Veff[((b>>1)+(b%2))*ucount_genvar+u]);
+                        end
+                        else begin //(share == "FALSE")
+                    `ifdef DEBUG
+                            $strobe("Output %d to %d: %g", b*ucount_genvar+u, b*ucount_genvar+u, V(Vout[b*ucount_genvar+u]));
+                    `endif
+                            V(Vout[b*ucount_genvar+u],Vsub) <+ V(Veff[b*ucount_genvar+u]);
+                        end
+
+                    end // for u
+                    end // for ucount_genvar
+
+                end // for b
+
+            end
+            else if (emode == "None") begin
+
+                // -- Zero Rest
+                for (b=0; b<2*branches; b=b+1) begin
+
+                    for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+                    for (s=0; s<segments; s=s+1) begin
+
+                        V(Vint[b*segments_genvar+(segments_genvar-s-1)]) <+ 0;
+                        V(Veff[b*segments_genvar+(segments_genvar-s-1)]) <+ 0;
+
+                    end // for s
+                    end // for segments_genvar
+
+                end // for b
+
+
+                // -- Short output
+                if (connE == "TRUE") begin
+
+                    for (b=0; b<2*branches; b=b+1) begin
+
+                        for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+                        for (s=0; s<segments; s=s+1) begin
+
+                    `ifdef DEBUG
+                            $strobe("Output %d to %d", (b%2)*segments_genvar+(segments_genvar-s-1), b*segments_genvar+(segments_genvar-s-1));
+                    `endif
+                            V(Vout[b*segments_genvar+(segments_genvar-s-1)],Vsub) <+ V(Vin[(b%2)*segments_genvar+(segments_genvar-s-1)]);
+
+                        end // for s
+                        end // for segments_genvar
+
+                    end // for b
+
+                end
+                else if (share == "TRUE") begin
+
+                    for (b=0; b<2*branches; b=b+1) begin
+
+                        for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+                        for (s=0; s<segments; s=s+1) begin
+
+                    `ifdef DEBUG
+                            $strobe("Output %d to %d", ((b>>1)+(b%2))*segments_genvar+(segments_genvar-s-1), b*segments_genvar+(segments_genvar-s-1));
+                    `endif
+                            V(Vout[b*segments_genvar+(segments_genvar-s-1)],Vsub) <+ V(Vin[((b>>1)+(b%2))*segments_genvar+(segments_genvar-s-1)]);
+
+                        end // for s
+                        end // for segments_genvar
+
+                    end // for b
+
+                end
+                else begin
+
+                    for (b=0; b<(signals>2*branches?2*branches:signals); b=b+1) begin
+
+                        for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+                        for (s=0; s<segments; s=s+1) begin
+
+                    `ifdef DEBUG
+                            $strobe("Output %d to %d", b*segments_genvar+(segments_genvar-s-1), b*segments_genvar+(segments_genvar-s-1));
+                    `endif
+                            V(Vout[b*segments_genvar+(segments_genvar-s-1)],Vsub) <+ V(Vin[b*segments_genvar+(segments_genvar-s-1)]);
+
+                        end // for s
+                        end // for segments_genvar
+
+                    end // for b
+
+                end
+
+            end
+
+        end
+        else begin
+
+            for (b=0; b<2*branches; b=b+1) begin
+
+                for (segments_genvar=segments; segments_genvar<=segments; segments_genvar=segments_genvar+1) begin
+                for (s=0; s<segments; s=s+1) begin
+
+                    V(Vout[b*segments_genvar+(segments_genvar-s-1)],Vsub) <+ 0;
+
+                end // for s
+                end // for segments_genvar
+
+            end
+
+        end
+
+    end // analog
+
+
+endmodule
